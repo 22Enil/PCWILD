@@ -1,0 +1,29 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{% block title %}WLDCAM{% endblock %}</title>
+    <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <header>
+        <nav>
+            <a href="{% url 'core:home' %}">WLDCAM</a>
+        </nav>
+    </header>
+
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer>
+        <p>projectWLDCAM — plataforma de fototrampeo</p>
+    </footer>
+
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>

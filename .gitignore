@@ -1,0 +1,19 @@
+# Secretos y configuración local
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Datos y archivos generados
+db.sqlite3
+media/
+staticfiles/
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+~$*
