@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block title %}Acceso denegado{% endblock %}
+
+{% block content %}
+<div class="container mt-5 text-center">
+    <h1 class="display-6 fw-bold">403</h1>
+    <p class="lead">No tienes permiso para acceder a esta página.</p>
+    <a href="{% url 'core:home' %}" class="btn btn-primary">Volver al inicio</a>
+</div>
+{% endblock %}

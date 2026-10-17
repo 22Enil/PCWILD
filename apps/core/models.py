@@ -1,2 +1,536 @@
-# Fase 1: aquí llegan los modelos trasplantados de projectCWL
-# (Projects, TrapProject, Station, Detection, Labels, LandingPage, PageSection...).
+"""Modelos del núcleo, trasplantados de projectCWL (apps/my_web_pcwl/models.py).
+
+Mejoras aplicadas en el trasplante (auditoría 2026-10):
+- campos de color validados como HEX (evita inyección CSS),
+- slug de Projects autogenerado si viene vacío,
+- FK a usuario referidas a settings.AUTH_USER_MODEL (no a 'auth.User'),
+- índices en las consultas frecuentes.
+"""
+import os
+import re
+import unicodedata
+import uuid
+
+from django.conf import settings
+from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
+from django.db import models
+
+
+def clean_name(text):
+    text = unicodedata.normalize("NFKD", text)
+    text = text.encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
+
+
+def favicon_path(instance, filename):
+    return f"{instance.slug}/branding/favicons/{filename}"
+
+
+def logo_path(instance, filename):
+    return f"{instance.slug}/branding/logos/{filename}"
+
+
+def trap_project_cover_path(instance, filename):
+    name = clean_name(instance.name)
+    return f"{instance.project.slug}/trap_projects/{name}/cover/{filename}"
+
+
+def page_section_image_path(instance, filename):
+    return f"{instance.project.slug}/page_sections/{filename}"
+
+
+def hero_image_path(instance, filename):
+    extension = os.path.splitext(filename)[1]
+    return f"{instance.project.slug}/branding/personalized/hero{extension}"
+
+
+def main_content_image_path(instance, filename):
+    extension = os.path.splitext(filename)[1]
+    return f"{instance.project.slug}/branding/personalized/main{extension}"
+
+
+def carousel_item_1_path(instance, filename):
+    extension = os.path.splitext(filename)[1]
+    return f"{instance.project.slug}/branding/personalized/carousel_1{extension}"
+
+
+def carousel_item_2_path(instance, filename):
+    extension = os.path.splitext(filename)[1]
+    return f"{instance.project.slug}/branding/personalized/carousel_2{extension}"
+
+
+def carousel_item_3_path(instance, filename):
+    extension = os.path.splitext(filename)[1]
+    return f"{instance.project.slug}/branding/personalized/carousel_3{extension}"
+
+
+def detection_path(instance, filename):
+    filename = os.path.basename(filename)
+    instance.original_filename = filename
+    ext = filename.split(".")[-1]
+    station_id = instance.station.id
+    short_uuid = str(uuid.uuid4())[:8]
+    new_filename = f"e{station_id}_{short_uuid}.{ext}"
+    project_slug = instance.station.project.project.slug
+    trap_name = clean_name(instance.station.project.name)
+    station_name = clean_name(instance.station.name)
+    return (
+        f"{project_slug}/trap_projects/{trap_name}/stations/"
+        f"{station_name}/records/{new_filename}"
+    )
+
+
+hex_color_validator = RegexValidator(
+    regex=r"^#[0-9a-fA-F]{6}$",
+    message="El color debe tener formato HEX, p. ej. #007bff.",
+)
+
+
+class Projects(models.Model):
+    """Tenant: un proyecto/inquilino de la plataforma (marca blanca)."""
+
+    THEME_CHOICES = [
+        ("light", "Light"),
+        ("dark", "Dark"),
+        ("custom", "Custom"),
+    ]
+
+    name = models.CharField(max_length=100, unique=True)
+    slug = models.SlugField(unique=True, blank=True)
+    favicon = models.ImageField(upload_to=favicon_path, blank=True, null=True)
+    logo = models.ImageField(upload_to=logo_path, blank=True, null=True)
+    domain = models.CharField(
+        max_length=255,
+        unique=True,
+        help_text="Dominio o subdominio asociado",
+    )
+    theme = models.CharField(max_length=10, choices=THEME_CHOICES, default="light")
+
+    primary_color = models.CharField(
+        max_length=7, default="#007bff", validators=[hex_color_validator]
+    )
+    secondary_color = models.CharField(
+        max_length=7, default="#6c757d", validators=[hex_color_validator]
+    )
+    background_color = models.CharField(
+        max_length=7, default="#ffffff", validators=[hex_color_validator]
+    )
+    text_color = models.CharField(
+        max_length=7, default="#1c1c1c", validators=[hex_color_validator]
+    )
+    header_color = models.CharField(
+        max_length=7, default="#ffffff", validators=[hex_color_validator]
+    )
+    card_color = models.CharField(
+        max_length=7, default="#ffffff", validators=[hex_color_validator]
+    )
+    border_color = models.CharField(
+        max_length=7, default="#e5e5e5", validators=[hex_color_validator]
+    )
+
+    is_active = models.BooleanField(default=True)
+    features = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        verbose_name = "Configuración del Proyecto"
+        verbose_name_plural = "Configuraciones de Proyectos"
+
+    def __str__(self):
+        return self.name
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            self.slug = clean_name(self.name) or uuid.uuid4().hex[:8]
+        super().save(*args, **kwargs)
+
+
+class ProjectMembership(models.Model):
+    ROLE_CHOICES = [
+        ("owner", "Owner"),
+        ("manager", "Manager"),
+        ("member", "Member"),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="project_memberships",
+    )
+    project = models.ForeignKey(
+        Projects, on_delete=models.CASCADE, related_name="memberships"
+    )
+    role = models.CharField(max_length=20, choices=ROLE_CHOICES, default="member")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "project"], name="unique_user_per_project"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user} - {self.project} ({self.role})"
+
+
+class TrapProject(models.Model):
+    """Proyecto de fototrampeo dentro de un tenant."""
+
+    project = models.ForeignKey(
+        Projects, on_delete=models.CASCADE, related_name="trap_projects"
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="trap_projects_created",
+    )
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL,
+        through="TrapProjectAccess",
+        related_name="trap_projects",
+    )
+
+    # Paso 1 — información general
+    name = models.CharField(max_length=255)
+    organization = models.CharField(max_length=255, blank=True)
+    description = models.TextField(blank=True)
+
+    PROJECT_TYPE_CHOICES = [
+        ("investigacion", "Investigación"),
+        ("monitoreo", "Monitoreo"),
+        ("conservacion", "Conservación"),
+    ]
+    project_type = models.CharField(max_length=20, choices=PROJECT_TYPE_CHOICES)
+    start_date = models.DateField(null=True, blank=True)
+    end_date = models.DateField(null=True, blank=True)
+    cover_image = models.ImageField(
+        upload_to=trap_project_cover_path, null=True, blank=True
+    )
+
+    # Paso 2 — ubicación
+    country = models.CharField(max_length=100, blank=True)
+    state = models.CharField(max_length=100, blank=True)
+    region = models.CharField(max_length=150, blank=True)
+    site_description = models.TextField(blank=True)
+
+    ECOSYSTEM_CHOICES = [
+        ("bosque", "Bosque"),
+        ("selva", "Selva"),
+        ("desierto", "Desierto"),
+        ("mixto", "Mixto"),
+    ]
+    ecosystem = models.CharField(
+        max_length=20, choices=ECOSYSTEM_CHOICES, blank=True
+    )
+
+    # Paso 3 — muestreo
+    SAMPLING_CHOICES = [
+        ("sistematico", "Sistemático"),
+        ("aleatorio", "Aleatorio"),
+        ("dirigido", "Dirigido"),
+    ]
+    sampling_type = models.CharField(
+        max_length=20, choices=SAMPLING_CHOICES, blank=True
+    )
+    stations_count = models.PositiveIntegerField(null=True, blank=True)
+    duration_days = models.PositiveIntegerField(null=True, blank=True)
+    check_interval = models.PositiveIntegerField(null=True, blank=True)
+    study_objective = models.TextField(blank=True)
+
+    # Paso 4 — configuración inicial
+    use_ai = models.BooleanField(default=False)
+    allow_bulk_upload = models.BooleanField(default=False)
+    notes = models.TextField(blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Proyecto de Fototrampeo"
+        verbose_name_plural = "Proyectos de Fototrampeo"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "name"], name="unique_trap_project_per_project"
+            )
+        ]
+        indexes = [models.Index(fields=["project", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.name} ({self.project.name})"
+
+
+class TrapProjectAccess(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="trap_project_accesses",
+    )
+    trap_project = models.ForeignKey(
+        TrapProject, on_delete=models.CASCADE, related_name="accesses"
+    )
+    role = models.CharField(
+        max_length=20,
+        choices=[
+            ("creator", "Creator"),
+            ("collaborator", "Collaborator"),
+        ],
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "trap_project"], name="unique_user_per_trap_project"
+            )
+        ]
+
+
+class LandingPage(models.Model):
+    project = models.OneToOneField(
+        Projects, on_delete=models.CASCADE, related_name="landing"
+    )
+
+    # Hero
+    hero_title = models.CharField(max_length=200, blank=True)
+    hero_subtitle = models.TextField(blank=True)
+    hero_button_text = models.CharField(max_length=50, blank=True)
+    hero_button_url = models.CharField(max_length=255, blank=True)
+    hero_image = models.ImageField(
+        upload_to=hero_image_path, blank=True, null=True
+    )
+
+    # Contenido principal
+    main_title = models.CharField(max_length=200, blank=True)
+    main_subtitle = models.CharField(max_length=200, blank=True)
+    main_content = models.TextField(blank=True)
+    main_image = models.ImageField(
+        upload_to=main_content_image_path, blank=True, null=True
+    )
+
+    # Carrusel
+    carousel_item_1 = models.FileField(
+        upload_to=carousel_item_1_path, blank=True, null=True
+    )
+    carousel_item_2 = models.FileField(
+        upload_to=carousel_item_2_path, blank=True, null=True
+    )
+    carousel_item_3 = models.FileField(
+        upload_to=carousel_item_3_path, blank=True, null=True
+    )
+
+    def __str__(self):
+        return f"Landing - {self.project.name}"
+
+
+class PageSection(models.Model):
+    SECTION_TYPES = [
+        ("text", "Texto"),
+        ("image", "Imagen"),
+        ("text_image", "Texto + Imagen"),
+    ]
+
+    project = models.ForeignKey(
+        Projects, on_delete=models.CASCADE, related_name="page_sections"
+    )
+    internal_name = models.CharField(max_length=100, blank=True)
+    title = models.CharField(max_length=200, blank=True)
+    content = models.TextField(blank=True)
+    image = models.ImageField(
+        upload_to=page_section_image_path, blank=True, null=True
+    )
+    section_type = models.CharField(
+        max_length=20, choices=SECTION_TYPES, default="text_image"
+    )
+    display_order = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["display_order", "id"]
+
+    def __str__(self):
+        return f"{self.project.name} - {self.title or 'Sin título'}"
+
+
+class Station(models.Model):
+    project = models.ForeignKey(
+        TrapProject, on_delete=models.CASCADE, related_name="stations"
+    )
+    name = models.CharField(max_length=100)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+
+    vegetation_type = models.CharField(
+        max_length=20, blank=True, null=True, help_text="Bosque, selva, desierto, etc."
+    )
+    vegetation_detail = models.CharField(
+        max_length=100,
+        blank=True,
+        null=True,
+        help_text="Bosque pino, pino-encino, selva seca, etc.",
+    )
+    trigger_type = models.CharField(
+        max_length=10,
+        choices=[
+            ("foto", "Imagen"),
+            ("video", "Video"),
+            ("ambos", "Ambos"),
+        ],
+        blank=True,
+        null=True,
+        default="foto",
+    )
+    station_image = models.ImageField(upload_to="stations/", blank=True, null=True)
+    trigger_interval = models.PositiveIntegerField(
+        blank=True, null=True, help_text="Tiempo entre disparos en segundos"
+    )
+    description = models.TextField(blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+    elevation = models.FloatField(
+        blank=True, null=True, help_text="Elevación en metros sobre el nivel del mar"
+    )
+    camera_height_cm = models.FloatField(
+        blank=True, null=True, help_text="Altura de la cámara en centímetros"
+    )
+    installation_date = models.DateField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project", "name"], name="unique_station_per_project"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.project.name})"
+
+
+class Camera(models.Model):
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="cameras"
+    )
+    name = models.CharField(max_length=50, help_text="Ej: cam1, cam2")
+    brand = models.CharField(max_length=100, blank=True, null=True)
+    installation_date = models.DateField(blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["station", "name"], name="unique_camera_per_station"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} - {self.station.name}"
+
+
+class GlobalLabel(models.Model):
+    common_name = models.CharField(max_length=100)
+    scientific_name = models.CharField(max_length=150, blank=True, null=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["common_name"])]
+
+    def __str__(self):
+        return self.common_name
+
+
+class LabelGroup(models.Model):
+    name = models.CharField(max_length=100)
+    project = models.ForeignKey(
+        TrapProject, on_delete=models.CASCADE, related_name="label_groups"
+    )
+
+    def __str__(self):
+        return f"{self.name} ({self.project})"
+
+
+class Label(models.Model):
+    common_name = models.CharField(max_length=100)
+    scientific_name = models.CharField(max_length=150, blank=True, null=True)
+    group = models.ForeignKey(
+        LabelGroup, on_delete=models.CASCADE, related_name="labels"
+    )
+    global_label = models.ForeignKey(
+        GlobalLabel,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="project_labels",
+    )
+
+    def __str__(self):
+        return self.common_name
+
+    @property
+    def display_common_name(self):
+        return self.common_name or (
+            self.global_label.common_name if self.global_label else ""
+        )
+
+    @property
+    def display_scientific_name(self):
+        return self.scientific_name or (
+            self.global_label.scientific_name if self.global_label else ""
+        )
+
+
+class Detection(models.Model):
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="detections"
+    )
+    camera = models.ForeignKey(
+        Camera, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="detections",
+    )
+    image = models.ImageField(upload_to=detection_path, blank=True, null=True)
+
+    # Predicción IA
+    label_ia = models.CharField(max_length=50, blank=True, null=True)
+    confidence = models.FloatField(
+        blank=True,
+        null=True,
+        validators=[MinValueValidator(0.0), MaxValueValidator(1.0)],
+        help_text="Confianza del modelo (0.0 - 1.0)",
+    )
+
+    # Etiqueta final
+    label = models.ForeignKey(
+        Label, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    is_validated = models.BooleanField(default=False)
+    is_corrected = models.BooleanField(null=True, blank=True)
+    validated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="validated_detections",
+    )
+    classroom_session = models.ForeignKey(
+        "ClassroomSession",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    original_filename = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["station", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.label or self.label_ia or 'Sin etiqueta'} ({self.station.name})"
+
+
+class ClassroomSession(models.Model):
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE
+    )
+    token = models.UUIDField(default=uuid.uuid4, unique=True)
+    is_active = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"Session {self.token}"

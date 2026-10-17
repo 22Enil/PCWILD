@@ -1,0 +1,96 @@
+"""Formularios de autenticación con las correcciones de la auditoría 2026-10:
+
+- mensajes genéricos (no revelan si el usuario existe),
+- bloqueo por nombre de usuario aunque rote la IP,
+- registro con los validadores reales de contraseña de Django.
+"""
+from django import forms
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+
+from .models import LoginAttempt
+
+User = get_user_model()
+
+
+class LoginForm(forms.Form):
+    username = forms.CharField(label="Usuario", max_length=150)
+    password = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
+
+    def __init__(self, *args, request=None, **kwargs):
+        self.request = request
+        self.user = None
+        super().__init__(*args, **kwargs)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        username = cleaned_data.get("username", "")
+        password = cleaned_data.get("password", "")
+
+        attempt = LoginAttempt.objects.filter(username_key=username.lower()).first()
+        if attempt and attempt.is_locked():
+            minutes = max(1, attempt.seconds_remaining() // 60)
+            raise forms.ValidationError(
+                f"Demasiados intentos fallidos. Cuenta bloqueada "
+                f"temporalmente; inténtalo en ~{minutes} minuto(s)."
+            )
+
+        self.user = authenticate(self.request, username=username, password=password)
+        if self.user is None:
+            if attempt is None:
+                attempt = LoginAttempt(username_key=username.lower())
+            attempt.user = User.objects.filter(username=username).first()
+            attempt.register_failure(ip=self._client_ip())
+            # Mensaje genérico: igual exista o no el usuario.
+            raise forms.ValidationError("Usuario o contraseña incorrectos.")
+
+        if attempt:
+            attempt.reset()
+        return cleaned_data
+
+    def _client_ip(self):
+        if self.request is None:
+            return None
+        return self.request.META.get("REMOTE_ADDR")
+
+
+class RegisterForm(forms.Form):
+    username = forms.CharField(label="Usuario", max_length=150)
+    email = forms.EmailField(label="Correo electrónico", required=False)
+    password1 = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
+    password2 = forms.CharField(label="Repite la contraseña", widget=forms.PasswordInput)
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        if User.objects.filter(username__iexact=username).exists():
+            raise forms.ValidationError("El nombre de usuario ya está en uso.")
+        return username
+
+    def clean(self):
+        cleaned_data = super().clean()
+        password1 = cleaned_data.get("password1")
+        password2 = cleaned_data.get("password2")
+
+        if password1 and password2 and password1 != password2:
+            self.add_error("password2", "Las contraseñas no coinciden.")
+            return cleaned_data
+
+        if password1:
+            prospective_user = User(
+                username=cleaned_data.get("username", ""),
+                email=cleaned_data.get("email", ""),
+            )
+            try:
+                validate_password(password1, prospective_user)
+            except ValidationError as exc:
+                self.add_error("password1", exc)
+
+        return cleaned_data
+
+    def save(self):
+        return User.objects.create_user(
+            username=self.cleaned_data["username"],
+            email=self.cleaned_data.get("email", ""),
+            password=self.cleaned_data["password1"],
+        )

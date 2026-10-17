@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+
+{% block title %}Iniciar sesión — {{ project.name|default:"WLDCAM" }}{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-5 col-lg-4">
+            <div class="card shadow-sm">
+                <div class="card-body p-4">
+                    <h2 class="text-center mb-4 fs-4">Iniciar sesión</h2>
+
+                    {% if form.non_field_errors %}
+                        <div class="alert alert-danger py-2" role="alert">
+                            {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                        </div>
+                    {% endif %}
+
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+                        <input type="hidden" name="next" value="{{ request.GET.next|default:'' }}">
+                        <div class="mb-3">
+                            <label for="id_username" class="form-label">Usuario</label>
+                            <input type="text" id="id_username" name="username"
+                                   class="form-control{% if form.username.errors %} is-invalid{% endif %}"
+                                   maxlength="150" required autofocus>
+                        </div>
+                        <div class="mb-3">
+                            <label for="id_password" class="form-label">Contraseña</label>
+                            <input type="password" id="id_password" name="password"
+                                   class="form-control{% if form.password.errors %} is-invalid{% endif %}"
+                                   required>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">Ingresar</button>
+                    </form>
+
+                    <p class="text-center mt-3 mb-0">
+                        ¿No tienes cuenta? <a href="{% url 'accounts:register' %}">Regístrate aquí</a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

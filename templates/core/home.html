@@ -1,13 +1,52 @@
 {% extends "base.html" %}
 
-{% block title %}WLDCAM — Inicio{% endblock %}
+{% block title %}{{ project.name|default:"WLDCAM" }} — Fototrampeo{% endblock %}
 
 {% block content %}
-<section>
-    <h1>projectWLDCAM</h1>
-    <p>Esqueleto de la Fase 0 en marcha. La landing real llega con la Fase 1
-       (trasplante de plantillas y temas desde projectCWL).</p>
-    <p>Herramientas listas: PostgreSQL (<strong>wldcam_db</strong>), settings por
-       entorno con <code>.env</code>, y HTMX cargado en la plantilla base.</p>
+<section class="py-5">
+    <div class="container">
+        <div class="row align-items-center g-5">
+            <div class="col-lg-6">
+                <h1 class="display-6 fw-bold">
+                    {{ project.name|default:"WLDCAM" }}
+                </h1>
+                <p class="lead">
+                    Plataforma de fototrampeo con IA: sube los registros de tus cámaras
+                    trampa, deja que el modelo proponga etiquetas y confirma o corrige
+                    con un clic.
+                </p>
+                {% if not user.is_authenticated %}
+                    <a href="{% url 'accounts:register' %}" class="btn btn-primary btn-lg me-2">Crear cuenta</a>
+                    <a href="{% url 'accounts:login' %}" class="btn btn-outline-secondary btn-lg">Iniciar sesión</a>
+                {% else %}
+                    <span class="badge bg-secondary">Sesión iniciada como {{ user.username }}</span>
+                {% endif %}
+            </div>
+            <div class="col-lg-6">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h2 class="fs-5 card-title">Estado del proyecto</h2>
+                        <ul class="list-unstyled mb-0 mt-3">
+                            <li><i class="bi bi-check-circle text-success me-2"></i>
+                                Fase 1 — modelos, multi-tenant y autenticación trasplantados</li>
+                            <li><i class="bi bi-circle text-secondary me-2"></i>
+                                Fase 2 — cola de detección, subida y confirmación de etiquetas</li>
+                            <li><i class="bi bi-circle text-secondary me-2"></i>
+                                Fase 3 — video con muestreo de fotogramas</li>
+                            <li><i class="bi bi-circle text-secondary me-2"></i>
+                                Fase 4 — despliegue (PaaS + R2)</li>
+                        </ul>
+                        {% if membership %}
+                            <hr>
+                            <p class="mb-0">
+                                <i class="bi bi-person-badge me-1"></i>
+                                Eres miembro de este proyecto (rol: {{ membership.role }}).
+                            </p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
 </section>
 {% endblock %}

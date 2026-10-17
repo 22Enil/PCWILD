@@ -1,0 +1,24 @@
+:root{
+
+--body-bg:#f7f7f7;
+--text-main:#1c1c1c;
+--text-secondary:#555;
+
+--primary-color:#2e7d32;
+--link-color:#2e7d32;
+
+--header-bg:#ffffff;
+--footer-bg:#f5f5f5;
+
+--card-bg:#ffffff;
+--sidebar-bg: #f8f9fa;
+--border-color:#e5e7eb;
+
+--input-bg:#ffffff;
+--input-text:#1c1c1c;
+--placeholder-color:#8a8a8a;
+
+--bs-body-bg: #ffffff;
+--bs-table-color: #1c1c1c;
+
+}

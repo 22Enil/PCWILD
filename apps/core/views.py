@@ -1,7 +1,9 @@
 from django.views.generic import TemplateView
 
+from .mixins import ProjectContextMixin
 
-class HomeView(TemplateView):
-    """Pantalla inicial de la Fase 0; será la landing en la Fase 1."""
+
+class HomeView(ProjectContextMixin, TemplateView):
+    """Landing pública; el editor completo llega con la Fase 2."""
 
     template_name = "core/home.html"

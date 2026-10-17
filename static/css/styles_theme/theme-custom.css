@@ -1,0 +1,26 @@
+/* Tema "custom": punto de partida igual a light; los colores por inquilino
+   se inyectan con variables CSS dinámicas en la Fase 2 (landing editable). */
+:root{
+
+--body-bg:#f7f7f7;
+--text-main:#1c1c1c;
+--text-secondary:#555;
+
+--primary-color:#007bff;
+--link-color:#007bff;
+
+--header-bg:#ffffff;
+--footer-bg:#f5f5f5;
+
+--card-bg:#ffffff;
+--sidebar-bg: #f8f9fa;
+--border-color:#e5e7eb;
+
+--input-bg:#ffffff;
+--input-text:#1c1c1c;
+--placeholder-color:#8a8a8a;
+
+--bs-body-bg: #ffffff;
+--bs-table-color: #1c1c1c;
+
+}

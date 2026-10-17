@@ -37,7 +37,8 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    # Fase 1: aquí entrará el middleware multi-tenant trasplantado de projectCWL
+    # Multi-tenant: resuelve el proyecto (inquilino) de cada request
+    "apps.core.middleware.ProjectMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -85,7 +86,8 @@ TIME_ZONE = config("TIME_ZONE", default="America/Lima")
 USE_I18N = True
 USE_TZ = True
 
-LOGIN_URL = "/accounts/login/"
+LOGIN_URL = "accounts:login"
+LOGIN_REDIRECT_URL = "core:home"
 
 # Archivos estáticos y media
 STATIC_URL = "static/"

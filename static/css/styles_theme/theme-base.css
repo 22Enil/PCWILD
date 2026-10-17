@@ -1,0 +1,152 @@
+/* :root{
+
+--body-bg:#ffffff;
+--text-main:#1c1c1c;
+--primary-color:#007bff;
+
+--header-bg:#ffffff;
+--footer-bg:#f5f5f5;
+
+--card-bg:#ffffff;
+--border-color:#e5e5e5;
+
+--header-height:80px;
+--header-shadow: rgba(0,0,0,0.08);
+
+--bs-primary: var(--primary-color);
+
+} */
+
+:root{
+
+--body-bg:#ffffff;
+--text-main:#1c1c1c;
+--text-secondary:#555;
+
+--primary-color:#007bff;
+--link-color:#007bff;
+
+--header-bg:#ffffff;
+--footer-bg:#f5f5f5;
+
+--card-bg:#ffffff;
+--sidebar-bg: #f8f9fa;
+--border-color:#e5e7eb;
+
+--input-bg:#ffffff;
+--input-text:#1c1c1c;
+--placeholder-color:#8a8a8a;
+
+--header-height:80px;
+--header-shadow: rgba(0,0,0,0.08);
+
+--bs-primary: var(--primary-color);
+
+--bs-body-bg: #ffffff;
+--bs-table-color: #1c1c1c;
+
+}
+
+/* BODY */
+
+body{
+background:var(--body-bg);
+color:var(--text-main);
+font-family:"Inter", Arial, sans-serif;
+margin:0;
+padding:0;
+}
+
+/* HEADER BASE */
+
+header{
+width:100%;
+z-index:1000;
+position:fixed;
+top:0;
+background: var(--header-bg);
+backdrop-filter:blur(6px);
+box-shadow:0 2px 10px var(--header-shadow);
+transition:all .3s ease;
+}
+
+/* HEADER EN HOME */
+
+.home-page header{
+background: color-mix(in srgb, var(--header-bg) 80%, transparent);
+}
+
+/* HEADER EN PAGINAS GENERALES */
+
+.inner-page header{
+background: color-mix(in srgb, var(--header-bg) 80%, transparent);
+}
+
+/* OFFSET PARA QUE HEADER NO TAPE CONTENIDO */
+
+.inner-page main{
+padding-top:var(--header-height);
+}
+
+/* COLORES DE LETRA PARA HEADER */
+.navbar-brand,
+.navbar-nav .nav-link{
+color: var(--text-main);
+}
+
+.navbar-nav .nav-link:hover{
+opacity:0.8;
+}
+
+/* FOOTER */
+
+footer{
+background:var(--footer-bg);
+}
+
+/* BOTONES */
+
+.btn-primary{
+background:var(--primary-color);
+border-color:var(--primary-color);
+}
+
+/* CARDS */
+
+.card{
+background:var(--card-bg);
+border:1px solid var(--border-color);
+}
+
+/* INPUTS Y FORMULARIOS */
+.form-control{
+background:var(--input-bg);
+color:var(--input-text);
+border:1px solid var(--border-color);
+}
+
+.form-control::placeholder{
+color:var(--placeholder-color);
+opacity:0.7;
+}
+
+.form-label{
+color:var(--text-secondary);
+}
+
+.form-control:focus {
+    background: var(--input-bg);
+    color: var(--input-text);
+    border-color: var(--border-color);
+    box-shadow: none;
+}
+
+/* LINKS */
+a{
+color:var(--link-color);
+text-decoration:none;
+}
+
+a:hover{
+opacity:0.8;
+}

@@ -6,24 +6,96 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %}WLDCAM{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/vendor/bootstrap.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/styles_theme/theme-base.css' %}">
+    <link id="themeStylesheet" rel="stylesheet" href="{% static 'css/styles_theme/theme-light.css' %}">
     <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
+    <script>
+        window.themePaths = {
+            light: "{% static 'css/styles_theme/theme-light.css' %}",
+            dark: "{% static 'css/styles_theme/theme-dark.css' %}",
+            custom: "{% static 'css/styles_theme/theme-custom.css' %}"
+        };
+    </script>
     {% block extra_head %}{% endblock %}
 </head>
-<body>
-    <header>
-        <nav>
-            <a href="{% url 'core:home' %}">WLDCAM</a>
-        </nav>
-    </header>
+<body data-theme="light" class="inner-page">
 
-    <main>
-        {% block content %}{% endblock %}
-    </main>
+<header>
+    <nav class="navbar navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand fw-semibold" href="{% url 'core:home' %}">
+                {% if project and project.logo %}
+                    <img src="{{ project.logo.url }}" alt="{{ project.name }}" height="36" class="me-2">
+                {% endif %}
+                {{ project.name|default:"WLDCAM" }}
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false"
+                    aria-label="Abrir menú">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="mainNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="{% url 'core:home' %}">Inicio</a>
+                    </li>
+                </ul>
+                <ul class="navbar-nav ms-auto align-items-lg-center">
+                    <li class="nav-item me-lg-2">
+                        <button id="themeToggle" class="btn btn-sm btn-outline-secondary"
+                                type="button" title="Cambiar tema">
+                            <i id="themeIcon" class="bi bi-sun"></i>
+                        </button>
+                    </li>
+                    {% if user.is_authenticated %}
+                        <li class="nav-item me-lg-2">
+                            <span class="nav-link disabled">{{ user.username }}</span>
+                        </li>
+                        <li class="nav-item">
+                            <form method="post" action="{% url 'accounts:logout' %}" class="d-inline">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">Salir</button>
+                            </form>
+                        </li>
+                    {% else %}
+                        <li class="nav-item me-lg-2">
+                            <a class="nav-link" href="{% url 'accounts:login' %}">Iniciar sesión</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="btn btn-sm btn-primary" href="{% url 'accounts:register' %}">Registrarse</a>
+                        </li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </nav>
+</header>
 
-    <footer>
-        <p>projectWLDCAM — plataforma de fototrampeo</p>
-    </footer>
+<main>
+    {% if messages %}
+        <div class="container mt-3">
+            {% for message in messages %}
+                <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show" role="alert">
+                    {{ message }}
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                </div>
+            {% endfor %}
+        </div>
+    {% endif %}
 
-    {% block extra_scripts %}{% endblock %}
+    {% block content %}{% endblock %}
+</main>
+
+<footer class="py-4 mt-5">
+    <div class="container text-center">
+        <p class="mb-0">{{ project.name|default:"WLDCAM" }} — plataforma de fototrampeo</p>
+    </div>
+</footer>
+
+<script src="{% static 'js/vendor/bootstrap.bundle.min.js' %}"></script>
+<script src="{% static 'js/js_functions/theme-toggle.js' %}"></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>
