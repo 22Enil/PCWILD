@@ -18,7 +18,13 @@
 --input-text:#1c1c1c;
 --placeholder-color:#8a8a8a;
 
+/* Landing en tema claro: fondo suave, texto oscuro */
+--landing-bg:#f7f7f7;
+--landing-text:#1c1c1c;
+
 --bs-body-bg: #ffffff;
 --bs-table-color: #1c1c1c;
+
+color-scheme: light;
 
 }

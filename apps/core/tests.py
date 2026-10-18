@@ -152,3 +152,11 @@ class LandingTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "text/css")
         self.assertContains(response, "--primary-color: #007bff")
+
+class TemaLandingTests(TestCase):
+    """Fase 1.3: el CSS dinámico define también las variables de la landing."""
+
+    def test_css_dinamico_incluye_variables_de_landing(self):
+        response = self.client.get(reverse("core:project-css"))
+        self.assertContains(response, "--landing-bg: #ffffff")
+        self.assertContains(response, "--landing-text: #1c1c1c")

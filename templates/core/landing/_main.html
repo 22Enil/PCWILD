@@ -1,19 +1,19 @@
 {% load static %}
 <!-- Parcial re-renderizable (Fase 2: editor con HTMX) -->
 <div id="contenido"></div>
-<div id="mainContent" class="container-fluid py-5" style="background-color: #121212;">
+<div id="mainContent" class="container-fluid py-5">
     <div class="row align-items-center">
 
         <!-- Columna izquierda: texto -->
         <div class="col-lg-6 px-5">
-            <h6 class="text-uppercase text-secondary mb-3">{{ landing.main_subtitle|default:"Análisis ecológico" }}</h6>
+            <h6 class="text-uppercase text-soft mb-3">{{ landing.main_subtitle|default:"Análisis ecológico" }}</h6>
             <h1 class="fw-bold display-5 mb-4">{{ landing.main_title|default:"Diseñada para proyectos de fototrampeo." }}</h1>
-            <p class="lead text-secondary mb-4">
+            <p class="lead text-soft mb-4">
                 {{ landing.main_content|default:"Organiza, clasifica y analiza tus imágenes con ayuda de inteligencia artificial. Simplifica el manejo de grandes volúmenes de datos y concéntrate en comprender los patrones ecológicos con mayor rapidez." }}
             </p>
 
-            <a href="#" class="btn btn-dark px-4 py-2 me-2">Explorar más</a>
-            <a href="#" class="btn btn-outline-dark px-4 py-2">Ver Catálogo</a>
+            <a href="#" class="btn btn-primary px-4 py-2 me-2">Explorar más</a>
+            <a href="#" class="btn btn-outline-primary px-4 py-2">Ver Catálogo</a>
         </div>
 
         <!-- Columna derecha: imagen principal con mini carrusel -->

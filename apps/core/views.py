@@ -65,6 +65,12 @@ def project_css(request):
         --input-bg: {card_color};
         --input-text: {text_color};
         --placeholder-color: {secondary_color};
+
+        /* La landing también toma los colores del inquilino (Fase 1.3) */
+        --landing-bg: {background_color};
+        --landing-text: {text_color};
+
+        color-scheme: light;
     }}
     """
     return HttpResponse(css, content_type="text/css")
