@@ -8,8 +8,13 @@ __pycache__/
 
 # Datos y archivos generados
 db.sqlite3
-media/
 staticfiles/
+
+# Media: subidas de usuarios fuera de git, EXCEPTO los assets semilla
+# del inquilino PCWILD (necesarios para que la landing demo funcione en
+# cualquier clon del repo)
+media/*
+!media/pcwild/
 
 # Editores y sistema
 .vscode/

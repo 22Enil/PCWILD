@@ -1,0 +1,62 @@
+{% load static %}
+<!-- Mini carrusel superpuesto sobre la imagen principal -->
+<div class="position-absolute bottom-0 end-0 m-4">
+    <div id="miniCarrusel" class="carousel slide shadow rounded" data-bs-ride="carousel" data-bs-interval="3500">
+        <div class="carousel-inner rounded">
+
+            <div class="carousel-item active">
+                {% if landing.carousel_item_1 %}
+                    {% if landing.carousel_item_1.url|lower|slice:"-4:" == ".mp4" %}
+                        <video class="d-block w-100 rounded" autoplay muted loop playsinline>
+                            <source src="{{ landing.carousel_item_1.url }}" type="video/mp4">Tu navegador no soporta video.
+                        </video>
+                    {% else %}
+                        <img src="{{ landing.carousel_item_1.url }}" class="d-block w-100 rounded" alt="Carrusel 1">
+                    {% endif %}
+                {% else %}
+                    <img src="{% static 'imgs/default_carru_1.jpg' %}" class="d-block w-100 rounded" alt="Carrusel 1">
+                {% endif %}
+            </div>
+
+            <div class="carousel-item">
+                {% if landing.carousel_item_2 %}
+                    {% if landing.carousel_item_2.url|lower|slice:"-4:" == ".mp4" %}
+                        <video class="d-block w-100 rounded" autoplay muted loop playsinline>
+                            <source src="{{ landing.carousel_item_2.url }}" type="video/mp4">Tu navegador no soporta video.
+                        </video>
+                    {% else %}
+                        <img src="{{ landing.carousel_item_2.url }}" class="d-block w-100 rounded" alt="Carrusel 2">
+                    {% endif %}
+                {% else %}
+                    <img src="{% static 'imgs/default_carru_2.jpg' %}" class="d-block w-100 rounded" alt="Carrusel 2">
+                {% endif %}
+            </div>
+
+            <div class="carousel-item">
+                {% if landing.carousel_item_3 %}
+                    {% if landing.carousel_item_3.url|lower|slice:"-4:" == ".mp4" %}
+                        <video class="d-block w-100 rounded" autoplay muted loop playsinline>
+                            <source src="{{ landing.carousel_item_3.url }}" type="video/mp4">Tu navegador no soporta video.
+                        </video>
+                    {% else %}
+                        <img src="{{ landing.carousel_item_3.url }}" class="d-block w-100 rounded" alt="Carrusel 3">
+                    {% endif %}
+                {% else %}
+                    <video class="d-block w-100 rounded" autoplay muted loop playsinline>
+                        <source src="{% static 'imgs/default_carru_3.mp4' %}" type="video/mp4">Tu navegador no soporta video.
+                    </video>
+                {% endif %}
+            </div>
+
+        </div>
+
+        <button class="carousel-control-prev" type="button" data-bs-target="#miniCarrusel" data-bs-slide="prev" style="width: 25px;">
+            <span class="carousel-control-prev-icon" aria-hidden="true" style="filter: invert(1);"></span>
+            <span class="visually-hidden">Anterior</span>
+        </button>
+        <button class="carousel-control-next" type="button" data-bs-target="#miniCarrusel" data-bs-slide="next" style="width: 25px;">
+            <span class="carousel-control-next-icon" aria-hidden="true" style="filter: invert(1);"></span>
+            <span class="visually-hidden">Siguiente</span>
+        </button>
+    </div>
+</div>

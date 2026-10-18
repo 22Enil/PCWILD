@@ -1,4 +1,4 @@
-"""Settings comunes a todos los entornos de projectWLDCAM.
+"""Settings comunes a todos los entornos de projectPCWILD.
 
 Los secretos y valores que cambian por entorno viven en el archivo .env
 (raíz del proyecto), que NO se sube a git. Ver .env.example.

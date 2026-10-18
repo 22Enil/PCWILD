@@ -1,7 +1,7 @@
 """Producción: sin DEBUG, solo HTTPS, cookies seguras.
 
 Los hosts permitidos se definen en el .env del servidor
-(DJANGO_ALLOWED_HOSTS=wldcam.ejemplo.com,www.wldcam.ejemplo.com).
+(DJANGO_ALLOWED_HOSTS=pcwild.example.com,www.pcwild.example.com).
 """
 from decouple import Csv, config
 

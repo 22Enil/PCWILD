@@ -5,31 +5,40 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <title>{% block title %}WLDCAM{% endblock %}</title>
+    <title>{% block title %}{{ project.name|default:"PCWILD" }}{% endblock %}</title>
+    {% if project and project.favicon %}
+        <link rel="icon" href="{{ project.favicon.url }}">
+    {% endif %}
     <link rel="stylesheet" href="{% static 'css/vendor/bootstrap.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/styles_theme/theme-base.css' %}">
-    <link id="themeStylesheet" rel="stylesheet" href="{% static 'css/styles_theme/theme-light.css' %}">
+    <link id="themeStylesheet" rel="stylesheet"
+          href="{% if project and project.theme == 'dark' %}{% static 'css/styles_theme/theme-dark.css' %}
+                {% elif project and project.theme == 'custom' %}{% url 'core:project-css' %}
+                {% else %}{% static 'css/styles_theme/theme-light.css' %}{% endif %}">
     <script src="{% static 'js/vendor/htmx.min.js' %}" defer></script>
     <script>
         window.themePaths = {
             light: "{% static 'css/styles_theme/theme-light.css' %}",
             dark: "{% static 'css/styles_theme/theme-dark.css' %}",
-            custom: "{% static 'css/styles_theme/theme-custom.css' %}"
+            custom: "{% url 'core:project-css' %}"
         };
     </script>
     {% block extra_head %}{% endblock %}
 </head>
-<body data-theme="light" class="inner-page">
+<body data-theme="{{ project.theme|default:'light' }}"
+      class="d-flex flex-column min-vh-100 {% block body_class %}inner-page{% endblock %}">
 
 <header>
     <nav class="navbar navbar-expand-lg">
         <div class="container">
-            <a class="navbar-brand fw-semibold" href="{% url 'core:home' %}">
+            <a class="navbar-brand d-flex align-items-center fw-bold" href="{% url 'core:home' %}" style="gap: 8px;">
                 {% if project and project.logo %}
-                    <img src="{{ project.logo.url }}" alt="{{ project.name }}" height="36" class="me-2">
+                    <img src="{{ project.logo.url }}" alt="{{ project.name }}"
+                         style="height: 55px; width: auto; max-width: 180px; object-fit: contain; display: block;">
+                {% else %}
+                    {{ project.name|default:"PCWILD" }}
                 {% endif %}
-                {{ project.name|default:"WLDCAM" }}
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
                     data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false"
@@ -37,34 +46,41 @@
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="mainNav">
-                <ul class="navbar-nav me-auto">
-                    <li class="nav-item">
-                        <a class="nav-link" href="{% url 'core:home' %}">Inicio</a>
-                    </li>
-                </ul>
                 <ul class="navbar-nav ms-auto align-items-lg-center">
-                    <li class="nav-item me-lg-2">
-                        <button id="themeToggle" class="btn btn-sm btn-outline-secondary"
-                                type="button" title="Cambiar tema">
+                    <li class="nav-item">
+                        <button id="themeToggle" class="nav-link border-0 bg-transparent" type="button"
+                                title="Cambiar tema">
                             <i id="themeIcon" class="bi bi-sun"></i>
                         </button>
                     </li>
                     {% if user.is_authenticated %}
-                        <li class="nav-item me-lg-2">
-                            <span class="nav-link disabled">{{ user.username }}</span>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'core:home' %}">Inicio</a>
+                        </li>
+                    {% endif %}
+                    {% if user.is_authenticated and user.is_staff %}
+                        <li class="nav-item">
+                            <a class="nav-link" href="/admin/">Administrador</a>
+                        </li>
+                    {% endif %}
+                    {% if user.is_authenticated %}
+                        <li class="nav-item">
+                            <span class="nav-link disabled"><i class="bi bi-person-circle"></i> {{ user.username }}</span>
                         </li>
                         <li class="nav-item">
                             <form method="post" action="{% url 'accounts:logout' %}" class="d-inline">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-sm btn-outline-danger">Salir</button>
+                                <button type="submit" class="nav-link border-0 bg-transparent text-danger">
+                                    <i class="bi bi-box-arrow-right"></i> Salir
+                                </button>
                             </form>
                         </li>
                     {% else %}
-                        <li class="nav-item me-lg-2">
-                            <a class="nav-link" href="{% url 'accounts:login' %}">Iniciar sesión</a>
+                        <li class="nav-item">
+                            <a class="nav-link" href="{% url 'accounts:login' %}">Ingresar</a>
                         </li>
                         <li class="nav-item">
-                            <a class="btn btn-sm btn-primary" href="{% url 'accounts:register' %}">Registrarse</a>
+                            <a class="nav-link" href="{% url 'accounts:register' %}">Registro</a>
                         </li>
                     {% endif %}
                 </ul>
@@ -73,7 +89,7 @@
     </nav>
 </header>
 
-<main>
+<main class="flex-grow-1 {% block main_class %}{% endblock %}">
     {% if messages %}
         <div class="container mt-3">
             {% for message in messages %}
@@ -88,9 +104,10 @@
     {% block content %}{% endblock %}
 </main>
 
-<footer class="py-4 mt-5">
+<footer class="mt-auto py-4">
     <div class="container text-center">
-        <p class="mb-0">{{ project.name|default:"WLDCAM" }} — plataforma de fototrampeo</p>
+        <p class="mb-1"><strong>{{ project.name|default:"PCWILD" }}</strong> — plataforma de fototrampeo</p>
+        <p class="mb-0 text-secondary">&copy; {% now "Y" %} {{ project.name|default:"PCWILD" }}</p>
     </div>
 </footer>
 

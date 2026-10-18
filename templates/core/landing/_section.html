@@ -1,0 +1,34 @@
+<!-- Parcial re-renderizable: unidad mínima del editor de la Fase 2 -->
+<div class="mb-5 page-section" data-section-id="{{ section.id }}" id="section-{{ section.id }}">
+    <div class="row align-items-center mb-5">
+
+        {% if section.display_order|divisibleby:2 %}
+
+            <!-- Imagen izquierda, texto derecha -->
+            <div class="col-lg-6 text-center">
+                {% if section.image %}
+                    <img src="{{ section.image.url }}" class="img-fluid rounded shadow" alt="{{ section.title }}">
+                {% endif %}
+            </div>
+            <div class="col-lg-6">
+                {% if section.title %}<h2 class="fw-bold mb-3">{{ section.title }}</h2>{% endif %}
+                {% if section.content %}<p class="lead">{{ section.content }}</p>{% endif %}
+            </div>
+
+        {% else %}
+
+            <!-- Texto izquierda, imagen derecha -->
+            <div class="col-lg-6 mb-4 mb-lg-0">
+                {% if section.title %}<h2 class="fw-bold mb-3">{{ section.title }}</h2>{% endif %}
+                {% if section.content %}<p class="lead">{{ section.content }}</p>{% endif %}
+            </div>
+            <div class="col-lg-6 text-center">
+                {% if section.image %}
+                    <img src="{{ section.image.url }}" class="img-fluid rounded shadow" alt="{{ section.title }}">
+                {% endif %}
+            </div>
+
+        {% endif %}
+
+    </div>
+</div>

@@ -23,9 +23,9 @@ class HomeViewTests(TestCase):
         self.assertTemplateUsed(response, "core/home.html")
 
     def test_home_recibe_proyecto_del_middleware(self):
-        """La semilla crea 'wldcam'; el middleware debe adjuntarla al request."""
+        """La semilla crea 'PCWILD'; el middleware debe adjuntarla al request."""
         response = self.client.get(reverse("core:home"))
-        self.assertEqual(response.context["project"].name, "wldcam")
+        self.assertEqual(response.context["project"].name, "PCWILD")
 
 
 class ProjectMiddlewareTests(TestCase):
@@ -36,7 +36,7 @@ class ProjectMiddlewareTests(TestCase):
     def test_en_dev_adjunta_el_proyecto_debug(self):
         request = self.factory.get("/")
         self.middleware(request)
-        self.assertEqual(request.project.name, "wldcam")
+        self.assertEqual(request.project.name, "PCWILD")
 
     def test_proyecto_inexistente_queda_en_none_sin_explotar(self):
         with self.settings(DEBUG_PROJECT="no-existe"):
@@ -55,7 +55,7 @@ class VistaProtegida(ProjectMemberRequiredMixin, View):
 class ProjectMemberRequiredMixinTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.project = Projects.objects.get(name="wldcam")
+        self.project = Projects.objects.get(name="PCWILD")
         self.user = User.objects.create_user("miembro", password="Bosque2026!denso")
         self.otro = User.objects.create_user("intruso", password="Bosque2026!denso")
 
@@ -105,7 +105,7 @@ class SoloOwner(ProjectMemberRequiredMixin, View):
 class RolOwnerTests(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
-        self.project = Projects.objects.get(name="wldcam")
+        self.project = Projects.objects.get(name="PCWILD")
         self.owner = User.objects.create_user("dueno", password="Bosque2026!denso")
         ProjectMembership.objects.create(
             user=self.owner, project=self.project, role="owner"
@@ -117,3 +117,38 @@ class RolOwnerTests(TestCase):
         request.project = self.project
         response = SoloOwner.as_view()(request)
         self.assertEqual(response.status_code, 200)
+
+
+class LandingTests(TestCase):
+    """Fase 1.2: la landing pública renderiza la semilla del inquilino."""
+
+    def test_landing_muestra_hero_de_la_semilla(self):
+        response = self.client.get(reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Cada imagen es evidencia")
+        self.assertContains(response, "Diseñada para proyectos de fototrampeo")
+
+    def test_landing_renderiza_secciones_ordenadas(self):
+        response = self.client.get(reverse("core:home"))
+        orders = [s.display_order for s in response.context["sections"]]
+        self.assertEqual(orders, sorted(orders))
+        self.assertContains(response, "Detección asistida por IA")
+
+    def test_landing_no_renderiza_secciones_inactivas(self):
+        project = Projects.objects.get(name="PCWILD")
+        inactive = project.page_sections.create(
+            internal_name="oculta",
+            title="Sección oculta que no debe verse",
+            section_type="text",
+            display_order=99,
+            is_active=False,
+        )
+        response = self.client.get(reverse("core:home"))
+        self.assertNotContains(response, "Sección oculta que no debe verse")
+        inactive.delete()
+
+    def test_css_dinamico_responde_con_colores_del_inquilino(self):
+        response = self.client.get(reverse("core:project-css"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/css")
+        self.assertContains(response, "--primary-color: #007bff")

@@ -1,13 +1,13 @@
 """Crea el proyecto (inquilino) por defecto de desarrollo.
 
-Debe coincidir con DEBUG_PROJECT del .env (por defecto "wldcam").
+Debe coincidir con DEBUG_PROJECT del .env (por defecto "PCWILD").
 """
 from django.db import migrations
 
 DEFAULT_PROJECT = {
-    "name": "wldcam",
-    "slug": "wldcam",
-    "domain": "wldcam.local",
+    "name": "PCWILD",
+    "slug": "pcwild",
+    "domain": "pcwild.local",
     "theme": "light",
 }
 

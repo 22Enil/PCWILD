@@ -1,0 +1,31 @@
+{% load static %}
+<!-- Parcial re-renderizable (Fase 2: editor con HTMX) -->
+<div id="contenido"></div>
+<div id="mainContent" class="container-fluid py-5" style="background-color: #121212;">
+    <div class="row align-items-center">
+
+        <!-- Columna izquierda: texto -->
+        <div class="col-lg-6 px-5">
+            <h6 class="text-uppercase text-secondary mb-3">{{ landing.main_subtitle|default:"Análisis ecológico" }}</h6>
+            <h1 class="fw-bold display-5 mb-4">{{ landing.main_title|default:"Diseñada para proyectos de fototrampeo." }}</h1>
+            <p class="lead text-secondary mb-4">
+                {{ landing.main_content|default:"Organiza, clasifica y analiza tus imágenes con ayuda de inteligencia artificial. Simplifica el manejo de grandes volúmenes de datos y concéntrate en comprender los patrones ecológicos con mayor rapidez." }}
+            </p>
+
+            <a href="#" class="btn btn-dark px-4 py-2 me-2">Explorar más</a>
+            <a href="#" class="btn btn-outline-dark px-4 py-2">Ver Catálogo</a>
+        </div>
+
+        <!-- Columna derecha: imagen principal con mini carrusel -->
+        <div class="col-lg-6 position-relative text-center">
+            <img id="mainImageDisplay"
+                 src="{% if landing.main_image %}{{ landing.main_image.url }}{% else %}{% static 'imgs/default_secc_principal.jpg' %}{% endif %}"
+                 class="img-fluid rounded shadow"
+                 alt="Imagen principal"
+                 style="max-height: 480px; object-fit: cover; width: 100%;">
+
+            {% include "core/landing/_carousel.html" %}
+        </div>
+
+    </div>
+</div>

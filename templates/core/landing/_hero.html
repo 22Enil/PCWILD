@@ -1,0 +1,38 @@
+{% load static %}
+<!-- Parcial re-renderizable (Fase 2: editor con HTMX) -->
+<section id="hero"
+    style="
+        position: relative;
+        background-image: url('{% if landing.hero_image %}{{ landing.hero_image.url }}{% else %}{% static 'imgs/default_hero.jpg' %}{% endif %}');
+        background-size: cover;
+        background-position: center;
+        background-attachment: fixed;
+        height: 65vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        color: white;
+        margin-top: -80px; /* se desliza bajo el header fijo */
+        padding-top: 80px;
+        overflow: hidden;
+    ">
+    <!-- Capa oscura sobre la imagen -->
+    <div style="
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background-color: rgba(0,0,0,0.5);
+        z-index: 1;
+    "></div>
+
+    <!-- Contenido centrado sobre el overlay -->
+    <div style="position: relative; z-index: 2;">
+        <h1 class="display-4 fw-bold">{{ landing.hero_title|default:'"Cada imagen es evidencia"' }}</h1>
+        <p class="lead">{{ landing.hero_subtitle|default:"Explora, analiza y descubre patrones ecológicos." }}</p>
+        <a href="{{ landing.hero_button_url|default:'#contenido' }}"
+           class="btn btn-outline-light mt-3">{{ landing.hero_button_text|default:"Ver más" }}</a>
+    </div>
+</section>
