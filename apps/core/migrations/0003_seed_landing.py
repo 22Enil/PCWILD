@@ -10,7 +10,7 @@ LANDING = {
     "hero_subtitle": "Explora, analiza y descubre patrones ecológicos.",
     "hero_button_text": "Ver más",
     "hero_button_url": "#contenido",
-    "hero_image": "pcwild/branding/personalized/hero.JPG",
+    "hero_image": "pcwild/branding/personalized/hero.jpg",
     "main_subtitle": "Análisis ecológico",
     "main_title": "Diseñada para proyectos de fototrampeo.",
     "main_content": (
