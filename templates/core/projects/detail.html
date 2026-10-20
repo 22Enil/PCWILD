@@ -70,9 +70,14 @@
     (function () {
         const urlJson = "{% url 'core:stations-json' trap_project.pk %}";
         const mapa = L.map("mapaEstaciones");
-        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: "&copy; OpenStreetMap",
+        // Tiles de CARTO (basados en OSM): la política de uso de
+        // tile.openstreetmap.org bloquea aplicaciones, y muestra
+        // "AccessBlocked" en los tiles.
+        L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+            maxZoom: 20,
+            subdomains: "abcd",
+            attribution:
+                "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap</a> &copy; <a href=\"https://carto.com/attributions\">CARTO</a>",
         }).addTo(mapa);
 
         let marcadores = [];

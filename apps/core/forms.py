@@ -26,6 +26,9 @@ class PasoWizardForm(forms.Form):
                 field.widget.attrs.setdefault("class", "form-check-input")
             elif isinstance(field.widget, forms.Select):
                 field.widget.attrs.setdefault("class", "form-select")
+            elif isinstance(field.widget, forms.ClearableFileInput):
+                field.widget.attrs.setdefault("class", "form-control")
+                field.widget.attrs.setdefault("accept", "image/*")
             else:
                 field.widget.attrs.setdefault("class", "form-control")
 

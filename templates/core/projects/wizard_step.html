@@ -35,6 +35,12 @@
                 <form method="post" enctype="multipart/form-data" novalidate>
                     {% csrf_token %}
 
+                    {% if paso_actual == 1 %}
+                        <img id="portadaPreview" class="img-fluid rounded mb-3 d-none"
+                             alt="Vista previa de la portada"
+                             style="max-height: 180px; object-fit: cover; width: 100%;">
+                    {% endif %}
+
                     {% for field in form %}
                         {% if field.field.widget.input_type == "checkbox" %}
                             <div class="form-check mb-3">
@@ -91,4 +97,27 @@
 
     </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+{% if paso_actual == 1 %}
+<script>
+    // Vista previa de la portada al elegir el archivo
+    (function () {
+        const entrada = document.querySelector('input[type="file"]');
+        const preview = document.getElementById("portadaPreview");
+        if (!entrada || !preview) return;
+        entrada.addEventListener("change", function () {
+            const archivo = entrada.files && entrada.files[0];
+            if (!archivo) {
+                preview.classList.add("d-none");
+                preview.removeAttribute("src");
+                return;
+            }
+            preview.src = URL.createObjectURL(archivo);
+            preview.classList.remove("d-none");
+        });
+    })();
+</script>
+{% endif %}
 {% endblock %}
