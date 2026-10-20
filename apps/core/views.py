@@ -373,7 +373,7 @@ def station_create(request, pk):
             response = _render_columna_estaciones(
                 request, trap, StationForm(trap_project=trap)
             )
-            response["HX-Trigger"] = "stations:changed"
+            response["HX-Trigger"] = "stations:changed, station:created"
             return response
         messages.success(request, "Estación agregada.")
         return redirect("core:project-detail", pk=trap.pk)
@@ -397,7 +397,7 @@ def station_delete(request, pk, station_pk):
 
     if request.headers.get("HX-Request"):
         response = _render_columna_estaciones(request, trap, StationForm(trap_project=trap))
-        response["HX-Trigger"] = "stations:changed"
+        response["HX-Trigger"] = "stations:changed, station:deleted"
         return response
 
     messages.success(request, f'Estación "{station.name}" eliminada.')

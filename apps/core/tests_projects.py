@@ -284,6 +284,7 @@ class EstacionesTests(BaseConMiembro):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Estación Quebrada")
         self.assertIn("stations:changed", response["HX-Trigger"])
+        self.assertIn("station:created", response["HX-Trigger"])
         # Regresion: el parcial trae su propio ancla para sobrevivir swaps consecutivos
         self.assertContains(response, 'id="stationsColumn"')
         self.assertTrue(
@@ -353,6 +354,7 @@ class EstacionesTests(BaseConMiembro):
         )
         self.assertEqual(response.status_code, 200)
         self.assertIn("stations:changed", response["HX-Trigger"])
+        self.assertIn("station:deleted", response["HX-Trigger"])
         # Regresion: el parcial trae su propio ancla para sobrevivir swaps consecutivos
         self.assertContains(response, 'id="stationsColumn"')
         self.assertNotContains(response, "Efímera")

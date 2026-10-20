@@ -5,6 +5,7 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'css/vendor/sweetalert2.min.css' %}">
 <style>
     #mapaEstaciones { height: 520px; border-radius: 12px; border: 1px solid var(--border-color); }
 </style>
@@ -65,6 +66,7 @@
 
 {% block scripts %}
 <script src="{% static 'js/vendor/leaflet.js' %}"></script>
+<script src="{% static 'js/vendor/sweetalert2.min.js' %}"></script>
 <script>
     (function () {
         const urlJson = "{% url 'core:stations-json' trap_project.pk %}";
@@ -144,6 +146,38 @@
 
         // Tras crear/borrar por HTMX (cabecera HX-Trigger), refresca los marcadores
         document.body.addEventListener("stations:changed", dibujarEstaciones);
+
+        // Toasts de éxito (como en projectCWL, sin jQuery)
+        const toast = Swal.mixin({
+            toast: true,
+            position: "top-end",
+            showConfirmButton: false,
+            timer: 2000,
+            timerProgressBar: true,
+        });
+        document.body.addEventListener("station:created", function () {
+            toast.fire({ icon: "success", title: "Estación creada" });
+        });
+        document.body.addEventListener("station:deleted", function () {
+            toast.fire({ icon: "success", title: "Estación eliminada" });
+        });
+
+        // El formulario "Nueva estación" recuerda si el usuario lo quiere
+        // abierto o cerrado: el estado real se lee del DOM ANTES del swap
+        // y se restaura en afterSettle — la última palabra del ciclo htmx,
+        // tras la cual ya nadie (settle) toca las clases del elemento.
+        let formEstacionAbierto = false;
+        document.body.addEventListener("htmx:beforeSwap", function () {
+            const actual = document.getElementById("formNuevaEstacion");
+            formEstacionAbierto = actual ? actual.classList.contains("show") : false;
+        });
+        document.body.addEventListener("htmx:afterSettle", function () {
+            if (!formEstacionAbierto) return;
+            const colapsable = document.getElementById("formNuevaEstacion");
+            if (colapsable && !colapsable.classList.contains("show")) {
+                bootstrap.Collapse.getOrCreateInstance(colapsable).show();
+            }
+        });
 
         dibujarEstaciones();
     })();
