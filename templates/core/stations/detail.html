@@ -35,109 +35,126 @@
             </a>
         </div>
 
-        <div class="row g-4">
-            <!-- Subida -->
-            <div class="col-lg-4">
-                <div class="card shadow-sm">
-                    <div class="card-body">
-                        <h2 class="h6 card-title mb-3">
-                            <i class="bi bi-upload"></i> Subir registros
-                        </h2>
-                        <form method="post" enctype="multipart/form-data">
-                            {% csrf_token %}
-                            <input type="file" name="imagenes" multiple required
-                                   accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-                                   class="form-control mb-3">
-                            <button type="submit" class="btn btn-primary w-100">
-                                <i class="bi bi-cloud-arrow-up"></i> Subir
-                            </button>
-                            <div class="form-text mt-2">
-                                Hasta 20 imágenes por tanda · JPG, PNG o WebP · máx. 8 MB c/u.
-                                El video llega en la Fase 3.
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Galería -->
-            <div class="col-lg-8">
-                <div class="card shadow-sm">
-                    <div class="card-body">
-                        <h2 class="h6 card-title mb-3">
-                            <i class="bi bi-images"></i>
-                            Registros ({{ detections.paginator.count }})
-                        </h2>
-
-                        {% if detections %}
-                            <div class="row g-3">
-                                {% for detection in detections %}
-                                    <div class="col-6 col-md-4">
-                                        <div class="card h-100">
-                                            {% if detection.image %}
-                                                <img src="{{ detection.image.url }}" class="card-img-top"
-                                                     alt="{{ detection.original_filename }}"
-                                                     style="height: 150px; object-fit: cover;"
-                                                     loading="lazy">
-                                            {% endif %}
-                                            <div class="card-body p-2">
-                                                <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">
-                                                    {{ detection.original_filename|default:"—" }}
-                                                </p>
-                                                <span class="badge bg-secondary">
-                                                    {% if detection.label_ia %}
-                                                        {{ detection.label_ia }} (IA)
-                                                    {% elif detection.label %}
-                                                        {{ detection.label }}
-                                                    {% else %}
-                                                        Pendiente
-                                                    {% endif %}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                {% endfor %}
-                            </div>
-
-                            {% if detections.paginator.num_pages > 1 %}
-                                <nav aria-label="Páginas de registros" class="mt-4">
-                                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                                        <small class="text-soft">
-                                            Página {{ detections.number }} de {{ detections.paginator.num_pages }}
-                                            ({{ detections.start_index }}–{{ detections.end_index }}
-                                            de {{ detections.paginator.count }})
-                                        </small>
-                                        <div>
-                                            {% if detections.has_previous %}
-                                                <a href="?page={{ detections.previous_page_number }}"
-                                                   class="btn btn-sm btn-outline-secondary">
-                                                    <i class="bi bi-chevron-left"></i> Anterior
-                                                </a>
-                                            {% endif %}
-                                            {% if detections.has_next %}
-                                                <a href="?page={{ detections.next_page_number }}"
-                                                   class="btn btn-sm btn-outline-secondary">
-                                                    Siguiente <i class="bi bi-chevron-right"></i>
-                                                </a>
-                                            {% endif %}
-                                        </div>
-                                    </div>
-                                </nav>
-                            {% endif %}
-                        {% else %}
-                            <div class="text-center py-5">
-                                <i class="bi bi-camera fs-1 text-secondary"></i>
-                                <p class="text-soft mt-3 mb-0">
-                                    Esta estación aún no tiene registros.<br>
-                                    Sube el primer corte de fotos desde el panel izquierdo.
-                                </p>
-                            </div>
-                        {% endif %}
-                    </div>
-                </div>
+        <!-- Barra de herramientas: los registros mandan, las acciones en modales -->
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+            <h2 class="h5 mb-0">
+                <i class="bi bi-images"></i>
+                Registros <span class="text-soft">({{ detections.paginator.count }})</span>
+            </h2>
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal"
+                        data-bs-target="#modalSubir">
+                    <i class="bi bi-upload"></i> Subir registros
+                </button>
+                {# F2.5: etiquetado en pantalla completa, filtros, acciones masivas #}
             </div>
         </div>
 
+        <!-- Galería de lado a lado (2 / 3 / 4 tarjetas por fila) -->
+        {% if detections %}
+            <div class="row g-3 mb-2">
+                {% for detection in detections %}
+                    <div class="col-6 col-md-4 col-lg-3">
+                        <div class="card h-100 shadow-sm">
+                            {% if detection.image %}
+                                <img src="{{ detection.image.url }}" class="card-img-top"
+                                     alt="{{ detection.original_filename }}"
+                                     style="height: 170px; object-fit: cover;"
+                                     loading="lazy">
+                            {% endif %}
+                            <div class="card-body p-2">
+                                <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">
+                                    {{ detection.original_filename|default:"—" }}
+                                </p>
+                                <span class="badge bg-secondary">
+                                    {% if detection.label_ia %}
+                                        {{ detection.label_ia }} (IA)
+                                    {% elif detection.label %}
+                                        {{ detection.label }}
+                                    {% else %}
+                                        Pendiente
+                                    {% endif %}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+
+            {% if detections.paginator.num_pages > 1 %}
+                <nav aria-label="Páginas de registros" class="mt-4">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <small class="text-soft">
+                            Página {{ detections.number }} de {{ detections.paginator.num_pages }}
+                            ({{ detections.start_index }}–{{ detections.end_index }}
+                            de {{ detections.paginator.count }})
+                        </small>
+                        <div>
+                            {% if detections.has_previous %}
+                                <a href="?page={{ detections.previous_page_number }}"
+                                   class="btn btn-sm btn-outline-secondary">
+                                    <i class="bi bi-chevron-left"></i> Anterior
+                                </a>
+                            {% endif %}
+                            {% if detections.has_next %}
+                                <a href="?page={{ detections.next_page_number }}"
+                                   class="btn btn-sm btn-outline-secondary">
+                                    Siguiente <i class="bi bi-chevron-right"></i>
+                                </a>
+                            {% endif %}
+                        </div>
+                    </div>
+                </nav>
+            {% endif %}
+        {% else %}
+            <div class="card shadow-sm">
+                <div class="card-body text-center py-5">
+                    <i class="bi bi-camera fs-1 text-secondary"></i>
+                    <p class="text-soft mt-3 mb-3">
+                        Esta estación aún no tiene registros.<br>
+                        Sube el primer corte de fotos con el botón «Subir registros».
+                    </p>
+                    <button type="button" class="btn btn-primary" data-bs-toggle="modal"
+                            data-bs-target="#modalSubir">
+                        <i class="bi bi-upload"></i> Subir registros
+                    </button>
+                </div>
+            </div>
+        {% endif %}
+
     </div>
 </section>
+
+<!-- Modal de subida de registros -->
+<div class="modal fade" id="modalSubir" tabindex="-1" aria-labelledby="tituloModalSubir" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form method="post" enctype="multipart/form-data"
+                  action="{% url 'core:detection-upload' trap_project.pk station.pk %}">
+                {% csrf_token %}
+                <div class="modal-header">
+                    <h5 class="modal-title" id="tituloModalSubir">
+                        <i class="bi bi-upload"></i> Subir registros
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="file" name="imagenes" multiple required
+                           accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                           class="form-control mb-2">
+                    <div class="form-text">
+                        Hasta 20 imágenes por tanda · JPG, PNG o WebP · máx. 8 MB c/u.
+                        El video llega en la Fase 3.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="bi bi-cloud-arrow-up"></i> Subir
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock %}
