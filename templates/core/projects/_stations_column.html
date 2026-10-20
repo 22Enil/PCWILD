@@ -78,6 +78,9 @@ operaciones consecutivas.
         </h2>
 
         {% if stations %}
+            <input type="search" id="buscarEstacion" class="form-control form-control-sm mb-2"
+                   placeholder="Buscar estación…" aria-label="Buscar estación">
+
           <div style="max-height: 60vh; overflow-y: auto;">
             <ul class="list-group list-group-flush">
                 {% for station in stations %}
@@ -89,13 +92,19 @@ operaciones consecutivas.
                                 {{ station.latitude|floatformat:4 }}, {{ station.longitude|floatformat:4 }}
                             </small>
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-danger"
-                                hx-post="{% url 'core:station-delete' trap_project.pk station.pk %}"
-                                hx-target="#stationsColumn"
-                                hx-swap="outerHTML"
-                                hx-confirm="¿Eliminar la estación «{{ station.name }}» y todos sus registros?">
-                            <i class="bi bi-trash"></i>
-                        </button>
+                        <div class="text-nowrap">
+                            <button type="button" class="btn btn-sm btn-outline-success ver-en-mapa"
+                                    data-id="{{ station.id }}" title="Ver en mapa">
+                                <i class="bi bi-geo-alt"></i>
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                    hx-post="{% url 'core:station-delete' trap_project.pk station.pk %}"
+                                    hx-target="#stationsColumn"
+                                    hx-swap="outerHTML"
+                                    hx-confirm="¿Eliminar la estación «{{ station.name }}» y todos sus registros?">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
                     </li>
                 {% endfor %}
             </ul>

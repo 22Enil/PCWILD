@@ -77,19 +77,22 @@
             attribution: "Tiles &copy; Esri — Source: Esri, Maxar, Earthstar Geographics",
         }).addTo(mapa);
 
-        let marcadores = [];
+        let marcadores = {};  // id de estación -> marcador
 
         function dibujarEstaciones() {
             fetch(urlJson)
                 .then((r) => r.json())
                 .then((datos) => {
-                    marcadores.forEach((m) => mapa.removeLayer(m));
-                    marcadores = [];
+                    Object.values(marcadores).forEach((m) => mapa.removeLayer(m));
+                    marcadores = {};
                     if (datos.stations.length) {
                         const puntos = [];
                         datos.stations.forEach((e) => {
-                            const m = L.marker([e.lat, e.lon]).addTo(mapa).bindPopup(e.name);
-                            marcadores.push(m);
+                            const m = L.marker([e.lat, e.lon])
+                                .addTo(mapa)
+                                .bindPopup("<b>" + e.name + "</b>")
+                                .bindTooltip(e.name);
+                            marcadores[e.id] = m;
                             puntos.push([e.lat, e.lon]);
                         });
                         mapa.fitBounds(puntos, { padding: [30, 30], maxZoom: 14 });
@@ -98,6 +101,30 @@
                     }
                 });
         }
+
+        // "Ver en mapa" desde la lista: el mapa vuela hasta la estación y
+        // abre su etiqueta. Delegado en body para sobrevivir a los swaps HTMX.
+        document.body.addEventListener("click", function (ev) {
+            const boton = ev.target.closest(".ver-en-mapa");
+            if (!boton) return;
+            const id = Number(boton.dataset.id);
+            if (marcadores[id]) {
+                mapa.flyTo(marcadores[id].getLatLng(), 15);
+                marcadores[id].openPopup();
+            }
+        });
+
+        // Búsqueda en vivo de la lista de estaciones (filtra al escribir).
+        // Se normalizan acentos: buscar "rio" encuentra "Río".
+        const sinAcentos = (t) =>
+            t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+        document.body.addEventListener("input", function (ev) {
+            if (!ev.target.matches || !ev.target.matches("#buscarEstacion")) return;
+            const filtro = sinAcentos(ev.target.value);
+            document.querySelectorAll(".list-group-flush li").forEach(function (li) {
+                li.style.display = sinAcentos(li.textContent).includes(filtro) ? "" : "none";
+            });
+        });
 
         // Clic en el mapa → rellena el formulario de nueva estación y,
         // si está colapsado, lo despliega (el clic ya expresa la intención)
