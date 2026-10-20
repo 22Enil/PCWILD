@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Mis proyectos — {{ project.name|default:"PCWILD" }}{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+            <div>
+                <h1 class="h3 mb-1">Mis proyectos de fototrampeo</h1>
+                <p class="text-soft mb-0">
+                    {{ trap_projects|length }} proyecto{{ trap_projects|length|pluralize }} en {{ project.name }}
+                </p>
+            </div>
+            <a href="{% url 'core:project-create-step' 1 %}" class="btn btn-primary">
+                <i class="bi bi-plus-lg"></i> Crear proyecto
+            </a>
+        </div>
+
+        {% if trap_projects %}
+            <div class="row g-4">
+                {% for trap in trap_projects %}
+                    <div class="col-md-6 col-lg-4">
+                        <div class="card h-100 shadow-sm">
+                            {% if trap.cover_image %}
+                                <img src="{{ trap.cover_image.url }}" class="card-img-top"
+                                     alt="Portada de {{ trap.name }}" style="height: 180px; object-fit: cover;">
+                            {% endif %}
+                            <div class="card-body">
+                                <h2 class="h5 card-title mb-1">{{ trap.name }}</h2>
+                                <p class="text-soft small mb-2">
+                                    <i class="bi bi-tag"></i> {{ trap.get_project_type_display }}
+                                    {% if trap.organization %} · {{ trap.organization }}{% endif %}
+                                </p>
+                                {% if trap.description %}
+                                    <p class="card-text small">{{ trap.description|truncatewords:18 }}</p>
+                                {% endif %}
+                            </div>
+                            <div class="card-footer bg-transparent border-top d-flex justify-content-between">
+                                <small class="text-soft">
+                                    <i class="bi bi-calendar3"></i>
+                                    {% if trap.start_date %}{{ trap.start_date|date:"M Y" }}{% else %}
+                                        {{ trap.created_at|date:"M Y" }}
+                                    {% endif %}
+                                </small>
+                                <small class="text-soft">
+                                    {% if trap.use_ai %}<i class="bi bi-robot" title="IA activada"></i>{% endif %}
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="text-center py-5">
+                <i class="bi bi-camera-video fs-1 text-secondary"></i>
+                <p class="lead mt-3">Aún no tienes proyectos de fototrampeo.</p>
+                <p class="text-soft">Crea el primero y registra sus estaciones en el mapa.</p>
+                <a href="{% url 'core:project-create-step' 1 %}" class="btn btn-primary btn-lg">
+                    <i class="bi bi-plus-lg"></i> Crear mi primer proyecto
+                </a>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

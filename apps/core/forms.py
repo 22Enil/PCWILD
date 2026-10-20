@@ -1,0 +1,157 @@
+"""Formularios por paso del wizard de creación de proyectos de fototrampeo.
+
+Cada paso se valida por completo en el servidor; el wizard (views) solo
+avanza con datos limpios y crea el proyecto al final en una transacción.
+"""
+import os
+import uuid
+
+from django import forms
+from django.core.files.storage import default_storage
+
+from .models import TrapProject
+
+MAX_PORTADA_MB = 5
+
+
+class PasoWizardForm(forms.Form):
+    """Base común: título del paso y clases Bootstrap para los widgets."""
+
+    step_title = ""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            if isinstance(field.widget, forms.CheckboxInput):
+                field.widget.attrs.setdefault("class", "form-check-input")
+            elif isinstance(field.widget, forms.Select):
+                field.widget.attrs.setdefault("class", "form-select")
+            else:
+                field.widget.attrs.setdefault("class", "form-control")
+
+
+class Paso1Form(PasoWizardForm):
+    step_title = "Información general"
+
+    name = forms.CharField(label="Nombre del proyecto", max_length=255)
+    organization = forms.CharField(label="Organización", max_length=255, required=False)
+    description = forms.CharField(
+        label="Descripción", widget=forms.Textarea(attrs={"rows": 3}), required=False
+    )
+    project_type = forms.ChoiceField(
+        label="Tipo de proyecto", choices=TrapProject.PROJECT_TYPE_CHOICES
+    )
+    start_date = forms.DateField(
+        label="Fecha de inicio",
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    end_date = forms.DateField(
+        label="Fecha de fin",
+        required=False,
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    cover_image = forms.ImageField(label="Imagen de portada (opcional)", required=False)
+
+    def __init__(self, *args, tenant=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.tenant = tenant
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        if self.tenant is not None:
+            existe = TrapProject.objects.filter(
+                project=self.tenant, name__iexact=name
+            ).exists()
+            if existe:
+                raise forms.ValidationError(
+                    "Ya existe un proyecto con ese nombre en este sitio."
+                )
+        return name
+
+    def clean(self):
+        cleaned = super().clean()
+        inicio = cleaned.get("start_date")
+        fin = cleaned.get("end_date")
+        if inicio and fin and fin < inicio:
+            raise forms.ValidationError(
+                "La fecha de fin no puede ser anterior a la de inicio."
+            )
+        return cleaned
+
+    def clean_cover_image(self):
+        imagen = self.cleaned_data.get("cover_image")
+        if imagen and imagen.size > MAX_PORTADA_MB * 1024 * 1024:
+            raise forms.ValidationError(
+                f"La portada no puede superar {MAX_PORTADA_MB} MB."
+            )
+        return imagen
+
+
+class Paso2Form(PasoWizardForm):
+    step_title = "Ubicación"
+
+    country = forms.CharField(label="País", max_length=100, required=False)
+    state = forms.CharField(
+        label="Estado / Departamento", max_length=100, required=False
+    )
+    region = forms.CharField(label="Región", max_length=150, required=False)
+    site_description = forms.CharField(
+        label="Descripción del sitio",
+        widget=forms.Textarea(attrs={"rows": 3}),
+        required=False,
+    )
+    ecosystem = forms.ChoiceField(
+        label="Ecosistema",
+        choices=[("", "— Sin especificar —")] + list(TrapProject.ECOSYSTEM_CHOICES),
+        required=False,
+    )
+
+
+class Paso3Form(PasoWizardForm):
+    step_title = "Muestreo"
+
+    sampling_type = forms.ChoiceField(
+        label="Tipo de muestreo",
+        choices=[("", "— Sin especificar —")] + list(TrapProject.SAMPLING_CHOICES),
+        required=False,
+    )
+    stations_count = forms.IntegerField(
+        label="N.º de estaciones previstas", min_value=0, required=False
+    )
+    duration_days = forms.IntegerField(
+        label="Duración del estudio (días)", min_value=0, required=False
+    )
+    check_interval = forms.IntegerField(
+        label="Intervalo de revisión (días)", min_value=0, required=False
+    )
+    study_objective = forms.CharField(
+        label="Objetivo del estudio",
+        widget=forms.Textarea(attrs={"rows": 3}),
+        required=False,
+    )
+
+
+class Paso4Form(PasoWizardForm):
+    step_title = "Configuración"
+
+    use_ai = forms.BooleanField(
+        label="Usar detección asistida por IA", required=False
+    )
+    allow_bulk_upload = forms.BooleanField(
+        label="Permitir subida masiva de registros", required=False
+    )
+    notes = forms.CharField(
+        label="Notas", widget=forms.Textarea(attrs={"rows": 3}), required=False
+    )
+
+
+def guardar_portada_temporal(imagen):
+    """Guarda la portada validada en media/temp/ con nombre controlado.
+
+    Devuelve (ruta_temporal, nombre_original). El wizard borra el temporal
+    al finalizar, cancelar o reemplazar.
+    """
+    extension = os.path.splitext(imagen.name)[1].lower() or ".jpg"
+    ruta = default_storage.save(f"temp/wizard_{uuid.uuid4().hex}{extension}", imagen)
+    return ruta, os.path.basename(imagen.name)

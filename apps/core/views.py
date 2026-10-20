@@ -1,7 +1,27 @@
-from django.http import HttpResponse
-from django.views.generic import TemplateView
+import os
+import uuid
+from datetime import date
 
-from .mixins import ProjectContextMixin
+from django.contrib import messages
+from django.core.files import File
+from django.core.files.storage import default_storage
+from django.db import transaction
+from django.db.models import Q
+from django.http import HttpResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.views import View
+from django.views.generic import ListView, TemplateView
+
+from .forms import (
+    Paso1Form,
+    Paso2Form,
+    Paso3Form,
+    Paso4Form,
+    guardar_portada_temporal,
+)
+from .mixins import ProjectContextMixin, ProjectMemberRequiredMixin
+from .models import TrapProject, TrapProjectAccess
 
 
 class HomeView(ProjectContextMixin, TemplateView):
@@ -74,3 +94,211 @@ def project_css(request):
     }}
     """
     return HttpResponse(css, content_type="text/css")
+
+
+class TrapProjectListView(ProjectMemberRequiredMixin, ProjectContextMixin, ListView):
+    """Proyectos de fototrampeo del usuario en el inquilino actual.
+
+    Solo se listan los creados por el usuario o donde tiene acceso
+    (patrón probado de projectCWL); el resto no existe para esta vista.
+    """
+
+    template_name = "core/projects/list.html"
+    context_object_name = "trap_projects"
+
+    def get_queryset(self):
+        return (
+            TrapProject.objects.filter(project=self.request.project)
+            .filter(
+                Q(created_by=self.request.user)
+                | Q(accesses__user=self.request.user)
+            )
+            .distinct()
+            .order_by("-created_at")
+        )
+
+
+# --- Wizard de creación (4 pasos) -----------------------------------------
+
+WIZARD_SESSION_KEY = "trap_project_wizard"
+WIZARD_STEPS = [
+    ("paso1", Paso1Form),
+    ("paso2", Paso2Form),
+    ("paso3", Paso3Form),
+    ("paso4", Paso4Form),
+]
+
+
+class TrapProjectWizardView(ProjectMemberRequiredMixin, View):
+    """Wizard robusto de 4 pasos:
+
+    - cada paso se valida en el servidor antes de avanzar,
+    - no se pueden saltar pasos: se redirige al primero incompleto,
+    - el proyecto y su acceso de creator se crean al final en UNA transacción
+      (o se crea todo, o no se crea nada),
+    - la portada se valida (imagen real, máx. 5 MB) y se guarda en
+      media/temp/ con nombre controlado; se limpia al finalizar, cancelar
+      o reemplazar.
+    """
+
+    # -- GET: mostrar un paso -------------------------------------------------
+
+    def get(self, request, step, *args, **kwargs):
+        if request.GET.get("cancelar"):
+            self._limpiar_sesion(request)
+            messages.info(request, "Creación de proyecto cancelada.")
+            return redirect("core:project-list")
+
+        indice = step - 1
+        if not 0 <= indice < len(WIZARD_STEPS):
+            return redirect("core:project-create-step", step=1)
+
+        primer_incompleto = self._primer_paso_incompleto(request)
+        if indice > primer_incompleto:
+            return redirect("core:project-create-step", step=primer_incompleto + 1)
+
+        form = self._form_de(indice, initial=self._datos(request).get(WIZARD_STEPS[indice][0]))
+        return self._render(request, indice, form)
+
+    # -- POST: validar y avanzar ----------------------------------------------
+
+    def post(self, request, step, *args, **kwargs):
+        indice = step - 1
+        if not 0 <= indice < len(WIZARD_STEPS):
+            return redirect("core:project-create-step", step=1)
+
+        primer_incompleto = self._primer_paso_incompleto(request)
+        if indice > primer_incompleto:
+            # Intento de saltar pasos: se devuelve al primer paso pendiente.
+            return redirect("core:project-create-step", step=primer_incompleto + 1)
+
+        form = self._form_de(indice, data=request.POST, files=request.FILES)
+        if not form.is_valid():
+            return self._render(request, indice, form)
+
+        clave, _ = WIZARD_STEPS[indice]
+        datos = self._datos(request)
+        limpios = form.cleaned_data.copy()
+
+        if indice == 0:
+            imagen = limpios.pop("cover_image", None)
+            if imagen:
+                self._reemplazar_portada_temporal(datos, imagen)
+            # La sesión se serializa a JSON: las fechas viajan como texto.
+            for campo in ("start_date", "end_date"):
+                if limpios.get(campo):
+                    limpios[campo] = limpios[campo].isoformat()
+
+        datos[clave] = limpios
+        request.session[WIZARD_SESSION_KEY] = datos
+        request.session.modified = True
+
+        if indice < len(WIZARD_STEPS) - 1:
+            return redirect("core:project-create-step", step=indice + 2)
+        return self._finalizar(request, datos)
+
+    # -- Creación final --------------------------------------------------------
+
+    def _finalizar(self, request, datos):
+        paso1 = datos.get("paso1", {})
+        paso2 = datos.get("paso2", {})
+        paso3 = datos.get("paso3", {})
+        paso4 = datos.get("paso4", {})
+
+        with transaction.atomic():
+            trap_project = TrapProject.objects.create(
+                project=request.project,
+                created_by=request.user,
+                name=paso1.get("name", ""),
+                organization=paso1.get("organization") or "",
+                description=paso1.get("description") or "",
+                project_type=paso1.get("project_type"),
+                start_date=self._fecha(paso1.get("start_date")),
+                end_date=self._fecha(paso1.get("end_date")),
+                country=paso2.get("country") or "",
+                state=paso2.get("state") or "",
+                region=paso2.get("region") or "",
+                site_description=paso2.get("site_description") or "",
+                ecosystem=paso2.get("ecosystem") or "",
+                sampling_type=paso3.get("sampling_type") or "",
+                stations_count=paso3.get("stations_count"),
+                duration_days=paso3.get("duration_days"),
+                check_interval=paso3.get("check_interval"),
+                study_objective=paso3.get("study_objective") or "",
+                use_ai=paso4.get("use_ai", False),
+                allow_bulk_upload=paso4.get("allow_bulk_upload", False),
+                notes=paso4.get("notes") or "",
+            )
+            TrapProjectAccess.objects.create(
+                user=request.user, trap_project=trap_project, role="creator"
+            )
+
+        # La portada se mueve del temporal a su ubicación definitiva.
+        temp_path = datos.get("cover_temp")
+        if temp_path and default_storage.exists(temp_path):
+            with default_storage.open(temp_path, "rb") as f:
+                trap_project.cover_image.save(
+                    datos.get("cover_name", "portada.jpg"), File(f), save=True
+                )
+            default_storage.delete(temp_path)
+
+        request.session.pop(WIZARD_SESSION_KEY, None)
+        messages.success(
+            request, f'Proyecto "{trap_project.name}" creado con éxito.'
+        )
+        return redirect("core:project-list")
+
+    # -- Ayudantes -------------------------------------------------------------
+
+    @staticmethod
+    def _fecha(valor):
+        """Convierte 'YYYY-MM-DD' (u objeto date) de vuelta a date."""
+        if not valor:
+            return None
+        if isinstance(valor, date):
+            return valor
+        return date.fromisoformat(valor)
+
+    def _datos(self, request):
+        return request.session.get(WIZARD_SESSION_KEY, {})
+
+    def _primer_paso_incompleto(self, request):
+        datos = self._datos(request)
+        for indice, (clave, _) in enumerate(WIZARD_STEPS):
+            if clave not in datos:
+                return indice
+        return len(WIZARD_STEPS) - 1
+
+    def _form_de(self, indice, **kwargs):
+        _, form_class = WIZARD_STEPS[indice]
+        if form_class is Paso1Form:
+            return form_class(tenant=self.request.project, **kwargs)
+        return form_class(**kwargs)
+
+    def _reemplazar_portada_temporal(self, datos, imagen):
+        anterior = datos.get("cover_temp")
+        if anterior:
+            default_storage.delete(anterior)
+        ruta, nombre = guardar_portada_temporal(imagen)
+        datos["cover_temp"] = ruta
+        datos["cover_name"] = nombre
+
+    def _limpiar_sesion(self, request):
+        datos = self._datos(request)
+        temp_path = datos.get("cover_temp")
+        if temp_path:
+            default_storage.delete(temp_path)
+        request.session.pop(WIZARD_SESSION_KEY, None)
+
+    def _render(self, request, indice, form):
+        return render(
+            request,
+            "core/projects/wizard_step.html",
+            {
+                "form": form,
+                "project": getattr(request, "project", None),
+                "paso_actual": indice + 1,
+                "total_pasos": len(WIZARD_STEPS),
+                "titulos_pasos": [fc.step_title for _, fc in WIZARD_STEPS],
+            },
+        )

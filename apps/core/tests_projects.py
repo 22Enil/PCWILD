@@ -1,0 +1,232 @@
+"""Tests de la F2.1: lista de proyectos y wizard de creación robusto."""
+import io
+import tempfile
+from datetime import date
+
+from django.contrib.auth import get_user_model
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from PIL import Image
+
+from .forms import Paso1Form
+from .models import ProjectMembership, Projects, TrapProject, TrapProjectAccess
+from .views import WIZARD_SESSION_KEY
+
+User = get_user_model()
+
+
+def imagen_png(nombre="portada.png", color=(60, 120, 60)):
+    buffer = io.BytesIO()
+    Image.new("RGB", (6, 6), color).save(buffer, format="PNG")
+    return SimpleUploadedFile(nombre, buffer.getvalue(), content_type="image/png")
+
+
+class BaseConMiembro(TestCase):
+    def setUp(self):
+        self.tenant = Projects.objects.get(name="PCWILD")
+        self.usuario = User.objects.create_user("creador", password="Bosque2026!denso")
+        ProjectMembership.objects.create(
+            user=self.usuario, project=self.tenant, role="member"
+        )
+        self.client.force_login(self.usuario)
+        self.url_lista = reverse("core:project-list")
+
+    def crear_proyecto_ajeno(self, nombre="Ajeno"):
+        otro = User.objects.create_user(f"dueno_{nombre.lower()}", password="Bosque2026!denso")
+        ProjectMembership.objects.create(user=otro, project=self.tenant, role="member")
+        return TrapProject.objects.create(
+            project=self.tenant, created_by=otro, name=nombre, project_type="monitoreo"
+        )
+
+
+class ListaProyectosTests(BaseConMiembro):
+    def test_miembro_ve_sus_proyectos(self):
+        TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Siurana", project_type="investigacion",
+        )
+        response = self.client.get(self.url_lista)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Siurana")
+
+    def test_no_ve_proyectos_de_otros(self):
+        self.crear_proyecto_ajeno("SecretoDeOtro")
+        response = self.client.get(self.url_lista)
+        self.assertNotContains(response, "SecretoDeOtro")
+
+    def test_colaborador_si_ve_el_proyecto(self):
+        ajeno = self.crear_proyecto_ajeno("Compartido")
+        TrapProjectAccess.objects.create(
+            user=self.usuario, trap_project=ajeno, role="collaborator"
+        )
+        response = self.client.get(self.url_lista)
+        self.assertContains(response, "Compartido")
+
+    def test_anonimo_redirige_a_login(self):
+        self.client.logout()
+        response = self.client.get(self.url_lista)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/accounts/login/", response.url)
+
+    def test_sin_membresia_del_inquilino_recibe_403(self):
+        intruso = User.objects.create_user("intruso", password="Bosque2026!denso")
+        self.client.force_login(intruso)
+        response = self.client.get(self.url_lista)
+        self.assertEqual(response.status_code, 403)
+
+
+class WizardTests(BaseConMiembro):
+    def url_paso(self, paso):
+        return reverse("core:project-create-step", kwargs={"step": paso})
+
+    def post_paso(self, paso, datos, **extra):
+        return self.client.post(self.url_paso(paso), datos, **extra)
+
+    def test_flujo_completo_crea_proyecto_y_acceso(self):
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            respuesta1 = self.post_paso(
+                1,
+                {
+                    "name": "Quebrada",
+                    "organization": "Instituto de Ecología",
+                    "description": "Bosque nublado, 2600 msnm",
+                    "project_type": "investigacion",
+                    "start_date": "2026-01-10",
+                    "end_date": "2026-06-30",
+                    "cover_image": imagen_png(),
+                },
+            )
+            self.assertRedirects(respuesta1, self.url_paso(2))
+            self.assertTrue(default_storage.exists("temp/"))
+
+            respuesta2 = self.post_paso(
+                2,
+                {
+                    "country": "Perú",
+                    "state": "Cusco",
+                    "region": "Valle Sagrado",
+                    "site_description": "Quebrada húmeda",
+                    "ecosystem": "bosque",
+                },
+            )
+            self.assertRedirects(respuesta2, self.url_paso(3))
+
+            respuesta3 = self.post_paso(
+                3,
+                {
+                    "sampling_type": "sistematico",
+                    "stations_count": "8",
+                    "duration_days": "120",
+                    "check_interval": "30",
+                    "study_objective": "Abundancia de mamíferos medianos",
+                },
+            )
+            self.assertRedirects(respuesta3, self.url_paso(4))
+
+            respuesta4 = self.post_paso(
+                4, {"use_ai": "on", "notes": "Primer ciclo"}, follow=True
+            )
+            self.assertRedirects(respuesta4, self.url_lista)
+
+        trap = TrapProject.objects.get(name="Quebrada")
+        self.assertEqual(trap.project, self.tenant)
+        self.assertEqual(trap.created_by, self.usuario)
+        self.assertEqual(trap.start_date, date(2026, 1, 10))
+        self.assertEqual(trap.end_date, date(2026, 6, 30))
+        self.assertEqual(trap.country, "Perú")
+        self.assertEqual(trap.stations_count, 8)
+        self.assertTrue(trap.use_ai)
+        self.assertFalse(trap.allow_bulk_upload)
+
+        acceso = TrapProjectAccess.objects.get(trap_project=trap)
+        self.assertEqual(acceso.user, self.usuario)
+        self.assertEqual(acceso.role, "creator")
+
+        # La portada quedó en su ruta definitiva y el temporal se limpió
+        self.assertIn("quebrada", trap.cover_image.name)
+        self.assertNotIn("temp/", trap.cover_image.name)
+
+        # La sesión del wizard quedó limpia
+        self.assertNotIn(WIZARD_SESSION_KEY, self.client.session)
+
+        # El mensaje de éxito fue visible al llegar a la lista
+        self.assertContains(respuesta4, "creado con éxito")
+
+    def test_no_se_pueden_saltar_pasos(self):
+        response = self.client.get(self.url_paso(3))
+        self.assertRedirects(response, self.url_paso(1))
+
+        # Y por POST tampoco
+        response = self.post_paso(4, {"use_ai": "on"})
+        self.assertRedirects(response, self.url_paso(1))
+        self.assertEqual(TrapProject.objects.count(), 0)
+
+    def test_paso1_invalido_no_avanza_ni_crea(self):
+        response = self.post_paso(1, {"project_type": "investigacion"})
+        self.assertEqual(response.status_code, 200)  # vuelve a mostrar el form
+        self.assertContains(response, "Este campo es obligatorio")
+        self.assertEqual(TrapProject.objects.count(), 0)
+        self.assertNotIn("paso1", self.client.session.get(WIZARD_SESSION_KEY, {}))
+
+    def test_paso1_rechaza_nombre_duplicado_en_el_inquilino(self):
+        self.crear_proyecto_ajeno("Ocupado")
+        response = self.post_paso(
+            1, {"name": "ocupado", "project_type": "monitoreo"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Ya existe un proyecto con ese nombre")
+
+    def test_paso1_rechaza_fechas_invertidas(self):
+        response = self.post_paso(
+            1,
+            {
+                "name": "Fechas",
+                "project_type": "monitoreo",
+                "start_date": "2026-05-01",
+                "end_date": "2026-01-01",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "anterior a la de inicio")
+
+    def test_portada_que_excede_tamano_es_rechazada(self):
+        """La regla de tamaño vive en el formulario (validación de servidor)."""
+        portada = imagen_png()
+        portada.size = 6 * 1024 * 1024  # simula 6 MB
+        form = Paso1Form(
+            tenant=self.tenant,
+            data={"name": "PortadaGrande", "project_type": "monitoreo"},
+            files={"cover_image": portada},
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("no puede superar", str(form.errors["cover_image"]))
+
+    def test_volver_a_un_paso_completado_muestra_sus_datos(self):
+        self.post_paso(1, {"name": "Revisable", "project_type": "monitoreo"})
+        response = self.client.get(self.url_paso(1))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Revisable")
+
+    def test_cancelar_limpia_la_sesion_del_wizard(self):
+        self.post_paso(1, {"name": "Cancelable", "project_type": "monitoreo"})
+        self.assertIn("paso1", self.client.session[WIZARD_SESSION_KEY])
+        response = self.client.get(self.url_paso(1) + "?cancelar=1")
+        self.assertRedirects(response, self.url_lista)
+        self.assertNotIn(WIZARD_SESSION_KEY, self.client.session)
+        self.assertEqual(TrapProject.objects.count(), 0)
+
+    def test_sin_membresia_recibe_403(self):
+        intruso = User.objects.create_user("curioso", password="Bosque2026!denso")
+        self.client.force_login(intruso)
+        response = self.client.get(self.url_paso(1))
+        self.assertEqual(response.status_code, 403)
+
+    def test_form_paso1_valida_tenant_correcto(self):
+        form = Paso1Form(
+            tenant=self.tenant,
+            data={"name": "Siurana", "project_type": "investigacion"},
+        )
+        self.assertTrue(form.is_valid())
