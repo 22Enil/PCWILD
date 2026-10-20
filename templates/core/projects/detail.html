@@ -54,10 +54,9 @@
                 </div>
             </div>
 
-            <!-- Columna de estaciones (HTMX): formulario + lista -->
-            <div class="col-lg-4" id="stationsColumn">
-                {% include "core/projects/_stations_column.html" %}
-            </div>
+            <!-- Columna de estaciones (HTMX): el wrapper #stationsColumn
+                 lo aporta el propio parcial para sobrevivir a los swaps -->
+            {% include "core/projects/_stations_column.html" %}
         </div>
 
     </div>

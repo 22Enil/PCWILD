@@ -1,5 +1,12 @@
 {% load static %}
-{# Parcial HTMX: formulario de nueva estación + lista (swap de #stationsColumn) #}
+{# Parcial HTMX del formulario y la lista de estaciones (comentario de una sola linea) #}
+{% comment %}
+El wrapper stationsColumn vive DENTRO del parcial para que el swap
+outerHTML preserve el ancla (hx-target) y la columna Bootstrap en
+operaciones consecutivas.
+{% endcomment %}
+
+<div id="stationsColumn" class="col-lg-4">
 
 <div class="card shadow-sm mb-4">
     <div class="card-body">
@@ -88,4 +95,6 @@
             </p>
         {% endif %}
     </div>
+</div>
+
 </div>

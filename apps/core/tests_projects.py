@@ -283,7 +283,9 @@ class EstacionesTests(BaseConMiembro):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Estación Quebrada")
-        self.assertEqual(response["HX-Trigger"], "stations:changed")
+        self.assertIn("stations:changed", response["HX-Trigger"])
+        # Regresion: el parcial trae su propio ancla para sobrevivir swaps consecutivos
+        self.assertContains(response, 'id="stationsColumn"')
         self.assertTrue(
             Station.objects.filter(project=self.trap, name="Estación Quebrada").exists()
         )
@@ -350,7 +352,9 @@ class EstacionesTests(BaseConMiembro):
             headers={"HX-Request": "true"},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response["HX-Trigger"], "stations:changed")
+        self.assertIn("stations:changed", response["HX-Trigger"])
+        # Regresion: el parcial trae su propio ancla para sobrevivir swaps consecutivos
+        self.assertContains(response, 'id="stationsColumn"')
         self.assertNotContains(response, "Efímera")
         self.assertFalse(Station.objects.filter(pk=station.pk).exists())
 
