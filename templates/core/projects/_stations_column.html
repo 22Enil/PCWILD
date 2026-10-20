@@ -10,7 +10,14 @@ operaciones consecutivas.
 
 <div class="card shadow-sm mb-4">
     <div class="card-body">
-        <h2 class="h6 card-title mb-3"><i class="bi bi-plus-circle"></i> Nueva estación</h2>
+        <button class="btn btn-primary w-100 d-flex justify-content-between align-items-center"
+                type="button" data-bs-toggle="collapse" data-bs-target="#formNuevaEstacion"
+                aria-expanded="false" aria-controls="formNuevaEstacion">
+            <span><i class="bi bi-plus-circle"></i> Nueva estación</span>
+            <i class="bi bi-chevron-down"></i>
+        </button>
+
+        <div class="collapse mt-3" id="formNuevaEstacion">
 
         {% if form.non_field_errors %}
             <div class="alert alert-danger py-2" role="alert">
@@ -59,6 +66,8 @@ operaciones consecutivas.
             </button>
             <div class="form-text mt-2">Haz clic en el mapa para tomar las coordenadas.</div>
         </form>
+
+        </div>
     </div>
 </div>
 
@@ -69,6 +78,7 @@ operaciones consecutivas.
         </h2>
 
         {% if stations %}
+          <div style="max-height: 60vh; overflow-y: auto;">
             <ul class="list-group list-group-flush">
                 {% for station in stations %}
                     <li class="list-group-item d-flex justify-content-between align-items-center px-0">
@@ -89,6 +99,7 @@ operaciones consecutivas.
                     </li>
                 {% endfor %}
             </ul>
+          </div>
         {% else %}
             <p class="text-soft mb-0 small">
                 Aún no hay estaciones. Haz clic en el mapa y agrega la primera.

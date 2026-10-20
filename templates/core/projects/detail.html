@@ -101,13 +101,18 @@
                 });
         }
 
-        // Clic en el mapa → rellena el formulario de nueva estación
+        // Clic en el mapa → rellena el formulario de nueva estación y,
+        // si está colapsado, lo despliega (el clic ya expresa la intención)
         mapa.on("click", function (ev) {
             const campoLat = document.getElementById("id_latitude");
             const campoLon = document.getElementById("id_longitude");
             if (campoLat && campoLon) {
                 campoLat.value = ev.latlng.lat.toFixed(6);
                 campoLon.value = ev.latlng.lng.toFixed(6);
+                const colapsable = document.getElementById("formNuevaEstacion");
+                if (colapsable && !colapsable.classList.contains("show")) {
+                    bootstrap.Collapse.getOrCreateInstance(colapsable).show();
+                }
                 document.getElementById("id_name").focus();
             }
         });
