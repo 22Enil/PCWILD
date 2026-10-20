@@ -383,3 +383,137 @@ class EstacionesTests(BaseConMiembro):
         contenido = response.json()
         self.assertEqual(contenido["stations"][0]["name"], "JsonPoint")
         self.assertEqual(contenido["stations"][0]["lat"], -9.19)
+
+
+class SubidaRegistrosTests(BaseConMiembro):
+    """F2.3: página de estación y subida de registros con validación real."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConRegistros", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+        self.url_subida = reverse(
+            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    # -- Página de estación ---------------------------------------------------
+
+    def test_detalle_de_estacion_del_creador(self):
+        response = self.client.get(self.url_detalle)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "E1")
+        self.assertContains(response, "Subir registros")
+
+    def test_detalle_de_estacion_sin_acceso_da_404(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoConEstacion")
+        station_ajena = Station.objects.create(
+            project=ajeno, name="Secreta", latitude=1, longitude=1
+        )
+        response = self.client.get(
+            reverse(
+                "core:station-detail",
+                kwargs={"pk": ajeno.pk, "station_pk": station_ajena.pk},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_detalle_anonimo_redirige(self):
+        self.client.logout()
+        response = self.client.get(self.url_detalle)
+        self.assertEqual(response.status_code, 302)
+
+    # -- Subida ----------------------------------------------------------------
+
+    def test_subida_dos_imagenes_validas(self):
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            response = self.client.post(
+                self.url_subida,
+                {
+                    "imagenes": [
+                        imagen_png("cam1_0001.jpg"),
+                        imagen_png("cam1_0002.jpg"),
+                    ]
+                },
+                follow=True,
+            )
+        self.assertContains(response, "Se subieron 2 registros")
+        self.assertEqual(self.station.detections.count(), 2)
+        nombres = set(
+            self.station.detections.values_list("original_filename", flat=True)
+        )
+        self.assertEqual(nombres, {"cam1_0001.jpg", "cam1_0002.jpg"})
+        # Las imágenes quedaron guardadas bajo la ruta del proyecto/estación
+        for detection in self.station.detections.all():
+            self.assertIn("records/", detection.image.name)
+
+    def test_video_rechazado_con_mensaje_claro(self):
+        video = SimpleUploadedFile("corte.mp4", b"video-falso", content_type="video/mp4")
+        response = self.client.post(self.url_subida, {"imagenes": [video]}, follow=True)
+        self.assertContains(response, "llega en la Fase 3")
+        self.assertEqual(self.station.detections.count(), 0)
+
+    def test_extension_no_permitida_rechazada(self):
+        gif = SimpleUploadedFile("foto.gif", b"gif", content_type="image/gif")
+        response = self.client.post(self.url_subida, {"imagenes": [gif]}, follow=True)
+        self.assertContains(response, "formato no permitido")
+        self.assertEqual(self.station.detections.count(), 0)
+
+    def test_archivo_falso_rechazado_por_pillow(self):
+        falso = SimpleUploadedFile("trucho.jpg", b"esto no es una imagen", content_type="image/jpeg")
+        response = self.client.post(self.url_subida, {"imagenes": [falso]}, follow=True)
+        self.assertContains(response, "no es una imagen válida")
+        self.assertEqual(self.station.detections.count(), 0)
+
+    def test_tanda_mayor_a_20_rechazada_completa(self):
+        archivos = [imagen_png(f"tanda_{i:02d}.jpg") for i in range(21)]
+        response = self.client.post(self.url_subida, {"imagenes": archivos}, follow=True)
+        self.assertContains(response, "Máximo 20")
+        self.assertEqual(self.station.detections.count(), 0)
+
+    def test_subida_sin_archivos(self):
+        response = self.client.post(self.url_subida, {}, follow=True)
+        self.assertContains(response, "No se recibió")
+
+    def test_subida_sin_acceso_da_404(self):
+        intruso = User.objects.create_user("intruso3", password="Bosque2026!denso")
+        ProjectMembership.objects.create(user=intruso, project=self.tenant, role="member")
+        self.client.force_login(intruso)
+        response = self.client.post(
+            self.url_subida, {"imagenes": [imagen_png("x.jpg")]}
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.station.detections.count(), 0)
+
+    def test_validador_rechaza_sobretamano(self):
+        """La regla de tamaño vive en el validador (unidad)."""
+        from .forms import validar_registro_imagen
+        grande = imagen_png("grande.jpg")
+        grande.size = 9 * 1024 * 1024
+        error = validar_registro_imagen(grande)
+        self.assertIsNotNone(error)
+        self.assertIn("8 MB", error)
+
+    def test_validador_acepta_imagen_correcta(self):
+        from .forms import validar_registro_imagen
+        self.assertIsNone(validar_registro_imagen(imagen_png("buena.jpg")))
+
+    # -- Paginación -------------------------------------------------------------
+
+    def test_galeria_pagina_de_12(self):
+        for i in range(14):
+            self.station.detections.create(
+                image=None, original_filename=f"foto_{i:03d}.jpg"
+            )
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "foto_013.jpg")  # la más nueva, página 1
+        response_pag2 = self.client.get(self.url_detalle + "?page=2")
+        self.assertContains(response_pag2, "foto_000.jpg")

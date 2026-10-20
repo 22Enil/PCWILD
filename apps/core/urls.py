@@ -30,6 +30,16 @@ urlpatterns = [
         name="station-delete",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/",
+        views.StationDetailView.as_view(),
+        name="station-detail",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/subir/",
+        views.detection_upload,
+        name="detection-upload",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",

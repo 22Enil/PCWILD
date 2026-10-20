@@ -8,6 +8,7 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
+from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
@@ -409,7 +410,91 @@ def stations_json(request, pk):
     """Marcadores para el mapa (también refresca tras crear/borrar por HTMX)."""
     trap = _trap_project_con_acceso(request, pk)
     estaciones = [
-        {"id": s.id, "name": s.name, "lat": float(s.latitude), "lon": float(s.longitude)}
+        {
+            "id": s.id,
+            "name": s.name,
+            "lat": float(s.latitude),
+            "lon": float(s.longitude),
+            "url": reverse("core:station-detail", kwargs={"pk": trap.pk, "station_pk": s.pk}),
+        }
         for s in trap.stations.all().order_by("id")
     ]
     return JsonResponse({"stations": estaciones})
+
+
+# --- F2.3: Detalle de estación + subida de registros ------------------------
+
+
+def _estacion_con_acceso(request, pk, station_pk):
+    """Estación visible para el usuario (proyecto con acceso) o 404."""
+    trap = _trap_project_con_acceso(request, pk)
+    return get_object_or_404(Station, pk=station_pk, project=trap)
+
+
+class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailView):
+    """Página de una estación: datos, subida de registros y galería.
+
+    El etiquetado (catálogo, confirmar/corregir, lupa, modal) llega en F2.5;
+    aquí los registros se muestran en su estado inicial ("Pendiente").
+    """
+
+    template_name = "core/stations/detail.html"
+    context_object_name = "station"
+    model = Station
+
+    def get_object(self, queryset=None):
+        return _estacion_con_acceso(
+            self.request, self.kwargs["pk"], self.kwargs["station_pk"]
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        station = context["station"]
+        detections = station.detections.order_by("-created_at")
+
+        paginator = Paginator(detections, 12)
+        context["detections"] = paginator.get_page(self.request.GET.get("page"))
+        context["trap_project"] = station.project
+        return context
+
+
+@project_member_required()
+@require_POST
+def detection_upload(request, pk, station_pk):
+    """Subida de registros (imágenes) a una estación, con validación real."""
+    from .forms import MAX_POR_TANDA, validar_registro_imagen
+
+    station = _estacion_con_acceso(request, pk, station_pk)
+    archivos = request.FILES.getlist("imagenes")
+
+    if not archivos:
+        messages.error(request, "No se recibió ningún archivo.")
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    if len(archivos) > MAX_POR_TANDA:
+        messages.error(
+            request,
+            f"Máximo {MAX_POR_TANDA} imágenes por tanda; enviaste {len(archivos)}. "
+            "Sube en grupos más pequeños.",
+        )
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    errores = []
+    aceptadas = 0
+    for archivo in archivos:
+        error = validar_registro_imagen(archivo)
+        if error:
+            errores.append(error)
+            continue
+        station.detections.create(image=archivo)
+        aceptadas += 1
+
+    if aceptadas:
+        messages.success(
+            request,
+            f"Se subieron {aceptadas} registro{'s' if aceptadas != 1 else ''}.",
+        )
+    if errores:
+        messages.warning(request, "No se subieron: " + "; ".join(errores))
+
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)

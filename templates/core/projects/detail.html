@@ -92,7 +92,10 @@
                         datos.stations.forEach((e) => {
                             const m = L.marker([e.lat, e.lon])
                                 .addTo(mapa)
-                                .bindPopup("<b>" + e.name + "</b>")
+                                .bindPopup(
+                                    "<b>" + e.name + "</b><br>" +
+                                    '<a href="' + e.url + '">Ver estación</a>'
+                                )
                                 .bindTooltip(e.name);
                             marcadores[e.id] = m;
                             puntos.push([e.lat, e.lon]);

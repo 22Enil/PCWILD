@@ -206,3 +206,41 @@ class StationForm(PasoWizardForm):
                     "Ya existe una estación con ese nombre en este proyecto."
                 )
         return name
+
+
+# --- F2.3: Validación de subida de registros (imágenes) --------------------
+
+EXTENSIONES_IMAGEN = {".jpg", ".jpeg", ".png", ".webp"}
+EXTENSIONES_VIDEO = {".mp4", ".avi", ".mov", ".webm", ".mkv"}
+MAX_POR_ARCHIVO_MB = 8
+MAX_POR_TANDA = 20
+
+
+def validar_registro_imagen(archivo):
+    """Valida UN archivo de registro. Devuelve None si es válido,
+    o un mensaje de error listo para mostrar al usuario.
+
+    La validación es de servidor y real: extensión, tamaño y verificación
+    de imagen con Pillow (no basta el content-type, que elige el cliente).
+    """
+    from PIL import Image
+
+    nombre = os.path.basename(archivo.name)
+    extension = os.path.splitext(nombre)[1].lower()
+
+    if extension in EXTENSIONES_VIDEO:
+        return f'"{nombre}": el video llega en la Fase 3 — por ahora solo imágenes.'
+    if extension not in EXTENSIONES_IMAGEN:
+        return f'"{nombre}": formato no permitido (solo JPG, PNG o WebP).'
+    if archivo.size > MAX_POR_ARCHIVO_MB * 1024 * 1024:
+        return f'"{nombre}": supera el máximo de {MAX_POR_ARCHIVO_MB} MB.'
+
+    try:
+        with Image.open(archivo) as imagen:
+            imagen.verify()
+    except Exception:
+        return f'"{nombre}": el archivo no es una imagen válida o está dañado.'
+    finally:
+        archivo.seek(0)
+
+    return None

@@ -93,6 +93,10 @@ operaciones consecutivas.
                             </small>
                         </div>
                         <div class="text-nowrap">
+                            <a href="{% url 'core:station-detail' trap_project.pk station.pk %}"
+                               class="btn btn-sm btn-outline-primary" title="Ver estación">
+                                <i class="bi bi-box-arrow-up-right"></i>
+                            </a>
                             <button type="button" class="btn btn-sm btn-outline-success ver-en-mapa"
                                     data-id="{{ station.id }}" title="Ver en mapa">
                                 <i class="bi bi-geo-alt"></i>
