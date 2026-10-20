@@ -23,6 +23,12 @@
             dark: "{% static 'css/styles_theme/theme-dark.css' %}",
             custom: "{% url 'core:project-css' %}"
         };
+        // CSRF para botones hx-post que están FUERA de un formulario (p. ej.
+        // borrar estación): htmx no lee el meta por sí solo.
+        document.addEventListener("htmx:configRequest", function (evento) {
+            evento.detail.headers["X-CSRFToken"] =
+                document.querySelector('meta[name="csrf-token"]').content;
+        });
     </script>
     {% block extra_head %}{% endblock %}
 </head>
