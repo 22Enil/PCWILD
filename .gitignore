@@ -11,10 +11,11 @@ db.sqlite3
 staticfiles/
 
 # Media: subidas de usuarios fuera de git, EXCEPTO los assets semilla
-# del inquilino PCWILD (necesarios para que la landing demo funcione en
-# cualquier clon del repo)
+# del inquilino PCWILD (branding de la landing y secciones demo).
+# Las portadas de proyectos de fototrampeo y futuros registros NO van a git.
 media/*
 !media/pcwild/
+media/pcwild/trap_projects/
 
 # Editores y sistema
 .vscode/
