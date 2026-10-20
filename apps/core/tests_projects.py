@@ -11,7 +11,7 @@ from django.urls import reverse
 from PIL import Image
 
 from .forms import Paso1Form
-from .models import ProjectMembership, Projects, TrapProject, TrapProjectAccess
+from .models import ProjectMembership, Projects, Station, TrapProject, TrapProjectAccess
 from .views import WIZARD_SESSION_KEY
 
 User = get_user_model()
@@ -230,3 +230,150 @@ class WizardTests(BaseConMiembro):
             data={"name": "Siurana", "project_type": "investigacion"},
         )
         self.assertTrue(form.is_valid())
+
+
+class EstacionesTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConMapa", project_type="monitoreo",
+        )
+        self.url_detalle = reverse("core:project-detail", kwargs={"pk": self.trap.pk})
+        self.url_crear = reverse("core:station-create", kwargs={"pk": self.trap.pk})
+        self.url_json = reverse("core:stations-json", kwargs={"pk": self.trap.pk})
+
+    # -- Accesos ------------------------------------------------------------
+
+    def test_detalle_del_creador(self):
+        response = self.client.get(self.url_detalle)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "ConMapa")
+
+    def test_detalle_de_otro_sin_acceso_da_404(self):
+        """No basta ser miembro del inquilino: sin acceso al proyecto, 404."""
+        self.crear_proyecto_ajeno()  # asegura contexto
+        response = self.client.get(
+            reverse(
+                "core:project-detail",
+                kwargs={"pk": self.crear_proyecto_ajeno("AjenoDetalle").pk},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_detalle_anonimo_redirige(self):
+        self.client.logout()
+        response = self.client.get(self.url_detalle)
+        self.assertEqual(response.status_code, 302)
+
+    def test_colaborador_ve_el_detalle(self):
+        TrapProjectAccess.objects.create(
+            user=self.usuario, trap_project=self.trap, role="collaborator"
+        )
+        response = self.client.get(self.url_detalle)
+        self.assertEqual(response.status_code, 200)
+
+    # -- Crear estación (HTMX) ----------------------------------------------
+
+    def test_crear_estacion_htmx(self):
+        response = self.client.post(
+            self.url_crear,
+            {"name": "Estación Quebrada", "latitude": "-13.141700", "longitude": "-72.541900"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Estación Quebrada")
+        self.assertEqual(response["HX-Trigger"], "stations:changed")
+        self.assertTrue(
+            Station.objects.filter(project=self.trap, name="Estación Quebrada").exists()
+        )
+
+    def test_crear_estacion_sin_htmx_redirige(self):
+        response = self.client.post(
+            self.url_crear,
+            {"name": "Clásica", "latitude": "10.5", "longitude": "-75.0"},
+        )
+        self.assertRedirects(response, self.url_detalle)
+        self.assertTrue(Station.objects.filter(name="Clásica").exists())
+
+    def test_latitud_fuera_de_rango_rechazada(self):
+        response = self.client.post(
+            self.url_crear,
+            {"name": "Rara", "latitude": "95", "longitude": "-75.0"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertContains(response, "La latitud no puede superar 90°.")
+        self.assertFalse(Station.objects.filter(name="Rara").exists())
+
+    def test_longitud_fuera_de_rango_rechazada(self):
+        response = self.client.post(
+            self.url_crear,
+            {"name": "Rara", "latitude": "10.0", "longitude": "200"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertContains(response, "La longitud no puede superar 180°.")
+        self.assertFalse(Station.objects.filter(name="Rara").exists())
+
+    def test_nombre_duplicado_rechazado(self):
+        Station.objects.create(
+            project=self.trap, name="Puesto 1", latitude=1, longitude=1
+        )
+        response = self.client.post(
+            self.url_crear,
+            {"name": "puesto 1", "latitude": "2", "longitude": "2"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertContains(response, "Ya existe una estación con ese nombre")
+        self.assertEqual(Station.objects.filter(project=self.trap).count(), 1)
+
+    def test_otro_usuario_no_puede_crear(self):
+        intruso = User.objects.create_user("intruso2", password="Bosque2026!denso")
+        ProjectMembership.objects.create(user=intruso, project=self.tenant, role="member")
+        self.client.force_login(intruso)
+        response = self.client.post(
+            self.url_crear, {"name": "Hack", "latitude": "1", "longitude": "1"}
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Station.objects.filter(name="Hack").exists())
+
+    # -- Borrar y JSON --------------------------------------------------------
+
+    def test_borrar_estacion_htmx(self):
+        station = Station.objects.create(
+            project=self.trap, name="Efímera", latitude=-9, longitude=-75
+        )
+        response = self.client.post(
+            reverse(
+                "core:station-delete",
+                kwargs={"pk": self.trap.pk, "station_pk": station.pk},
+            ),
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["HX-Trigger"], "stations:changed")
+        self.assertNotContains(response, "Efímera")
+        self.assertFalse(Station.objects.filter(pk=station.pk).exists())
+
+    def test_borrar_estacion_de_otro_proyecto_da_404(self):
+        ajeno = self.crear_proyecto_ajeno("ConEstaciones")
+        station = Station.objects.create(
+            project=ajeno, name="DeOtro", latitude=1, longitude=1
+        )
+        response = self.client.post(
+            reverse(
+                "core:station-delete",
+                kwargs={"pk": ajeno.pk, "station_pk": station.pk},
+            )
+        )
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(Station.objects.filter(pk=station.pk).exists())
+
+    def test_json_de_estaciones(self):
+        Station.objects.create(
+            project=self.trap, name="JsonPoint", latitude="-9.19", longitude="-75.01"
+        )
+        response = self.client.get(self.url_json)
+        self.assertEqual(response.status_code, 200)
+        contenido = response.json()
+        self.assertEqual(contenido["stations"][0]["name"], "JsonPoint")
+        self.assertEqual(contenido["stations"][0]["lat"], -9.19)

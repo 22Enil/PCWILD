@@ -27,7 +27,10 @@
                                      alt="Portada de {{ trap.name }}" style="height: 180px; object-fit: cover;">
                             {% endif %}
                             <div class="card-body">
-                                <h2 class="h5 card-title mb-1">{{ trap.name }}</h2>
+                                <h2 class="h5 card-title mb-1">
+                                    <a href="{% url 'core:project-detail' trap.pk %}"
+                                       class="text-decoration-none">{{ trap.name }}</a>
+                                </h2>
                                 <p class="text-soft small mb-2">
                                     <i class="bi bi-tag"></i> {{ trap.get_project_type_display }}
                                     {% if trap.organization %} · {{ trap.organization }}{% endif %}

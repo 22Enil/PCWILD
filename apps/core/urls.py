@@ -14,4 +14,24 @@ urlpatterns = [
         views.TrapProjectWizardView.as_view(),
         name="project-create-step",
     ),
+    path(
+        "proyectos/<int:pk>/",
+        views.TrapProjectDetailView.as_view(),
+        name="project-detail",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/crear/",
+        views.station_create,
+        name="station-create",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/borrar/",
+        views.station_delete,
+        name="station-delete",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones.json",
+        views.stations_json,
+        name="stations-json",
+    ),
 ]

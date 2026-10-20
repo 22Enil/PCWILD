@@ -7,21 +7,27 @@ from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
-from django.http import HttpResponse
-from django.shortcuts import redirect, render
+from django.http import HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
-from django.views.generic import ListView, TemplateView
+from django.views.generic import DetailView, ListView, TemplateView
+from django.views.decorators.http import require_POST
 
 from .forms import (
     Paso1Form,
     Paso2Form,
     Paso3Form,
     Paso4Form,
+    StationForm,
     guardar_portada_temporal,
 )
-from .mixins import ProjectContextMixin, ProjectMemberRequiredMixin
-from .models import TrapProject, TrapProjectAccess
+from .mixins import (
+    ProjectContextMixin,
+    ProjectMemberRequiredMixin,
+    project_member_required,
+)
+from .models import Station, TrapProject, TrapProjectAccess
 
 
 class HomeView(ProjectContextMixin, TemplateView):
@@ -121,6 +127,7 @@ class TrapProjectListView(ProjectMemberRequiredMixin, ProjectContextMixin, ListV
 # --- Wizard de creación (4 pasos) -----------------------------------------
 
 WIZARD_SESSION_KEY = "trap_project_wizard"
+
 WIZARD_STEPS = [
     ("paso1", Paso1Form),
     ("paso2", Paso2Form),
@@ -302,3 +309,107 @@ class TrapProjectWizardView(ProjectMemberRequiredMixin, View):
                 "titulos_pasos": [fc.step_title for _, fc in WIZARD_STEPS],
             },
         )
+
+
+# --- F2.2: Detalle del proyecto + estaciones + mapa ------------------------
+
+
+def _trap_project_con_acceso(request, pk):
+    """Proyecto visible para el usuario o 404 (no revela su existencia)."""
+    return get_object_or_404(
+        TrapProject.objects.filter(project=request.project)
+        .filter(Q(created_by=request.user) | Q(accesses__user=request.user))
+        .distinct(),
+        pk=pk,
+    )
+
+
+class TrapProjectDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailView):
+    """Detalle del proyecto: mapa de estaciones, alta y baja de estaciones."""
+
+    template_name = "core/projects/detail.html"
+    context_object_name = "trap_project"
+    model = TrapProject
+
+    def get_object(self, queryset=None):
+        return _trap_project_con_acceso(self.request, self.kwargs["pk"])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        trap = context["trap_project"]
+        context["stations"] = trap.stations.all().order_by("id")
+        context["form"] = StationForm(trap_project=trap)
+        return context
+
+
+def _render_columna_estaciones(request, trap, form):
+    return render(
+        request,
+        "core/projects/_stations_column.html",
+        {
+            "trap_project": trap,
+            "stations": trap.stations.all().order_by("id"),
+            "form": form,
+            "project": getattr(request, "project", None),
+        },
+    )
+
+
+@project_member_required()
+@require_POST
+def station_create(request, pk):
+    """Alta de estación (HTMX): devuelve la columna actualizada."""
+    trap = _trap_project_con_acceso(request, pk)
+    form = StationForm(trap_project=trap, data=request.POST)
+
+    if form.is_valid():
+        Station.objects.create(
+            project=trap,
+            name=form.cleaned_data["name"],
+            latitude=form.cleaned_data["latitude"],
+            longitude=form.cleaned_data["longitude"],
+        )
+        if request.headers.get("HX-Request"):
+            response = _render_columna_estaciones(
+                request, trap, StationForm(trap_project=trap)
+            )
+            response["HX-Trigger"] = "stations:changed"
+            return response
+        messages.success(request, "Estación agregada.")
+        return redirect("core:project-detail", pk=trap.pk)
+
+    if request.headers.get("HX-Request"):
+        return _render_columna_estaciones(request, trap, form)
+
+    for errores in form.errors.values():
+        for error in errores:
+            messages.error(request, error)
+    return redirect("core:project-detail", pk=trap.pk)
+
+
+@project_member_required()
+@require_POST
+def station_delete(request, pk, station_pk):
+    """Baja de estación (HTMX): devuelve la columna actualizada."""
+    trap = _trap_project_con_acceso(request, pk)
+    station = get_object_or_404(Station, pk=station_pk, project=trap)
+    station.delete()
+
+    if request.headers.get("HX-Request"):
+        response = _render_columna_estaciones(request, trap, StationForm(trap_project=trap))
+        response["HX-Trigger"] = "stations:changed"
+        return response
+
+    messages.success(request, f'Estación "{station.name}" eliminada.')
+    return redirect("core:project-detail", pk=trap.pk)
+
+
+@project_member_required()
+def stations_json(request, pk):
+    """Marcadores para el mapa (también refresca tras crear/borrar por HTMX)."""
+    trap = _trap_project_con_acceso(request, pk)
+    estaciones = [
+        {"id": s.id, "name": s.name, "lat": float(s.latitude), "lon": float(s.longitude)}
+        for s in trap.stations.all().order_by("id")
+    ]
+    return JsonResponse({"stations": estaciones})

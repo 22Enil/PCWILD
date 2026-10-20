@@ -1,0 +1,91 @@
+{% load static %}
+{# Parcial HTMX: formulario de nueva estación + lista (swap de #stationsColumn) #}
+
+<div class="card shadow-sm mb-4">
+    <div class="card-body">
+        <h2 class="h6 card-title mb-3"><i class="bi bi-plus-circle"></i> Nueva estación</h2>
+
+        {% if form.non_field_errors %}
+            <div class="alert alert-danger py-2" role="alert">
+                {% for error in form.non_field_errors %}{{ error }}<br>{% endfor %}
+            </div>
+        {% endif %}
+
+        <form method="post"
+              action="{% url 'core:station-create' trap_project.pk %}"
+              hx-post="{% url 'core:station-create' trap_project.pk %}"
+              hx-target="#stationsColumn"
+              hx-swap="outerHTML"
+              novalidate>
+            {% csrf_token %}
+            <div class="mb-3">
+                <label for="id_name" class="form-label">Nombre <span class="text-danger">*</span></label>
+                <input type="text" id="id_name" name="name" maxlength="100" required
+                       class="form-control{% if form.name.errors %} is-invalid{% endif %}"
+                       value="{{ form.name.value|default:'' }}">
+                {% for error in form.name.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label for="id_latitude" class="form-label">Latitud</label>
+                    <input type="number" step="any" id="id_latitude" name="latitude" required
+                           class="form-control{% if form.latitude.errors %} is-invalid{% endif %}"
+                           value="{{ form.latitude.value|default:'' }}">
+                    {% for error in form.latitude.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                    {% endfor %}
+                </div>
+                <div class="col-6">
+                    <label for="id_longitude" class="form-label">Longitud</label>
+                    <input type="number" step="any" id="id_longitude" name="longitude" required
+                           class="form-control{% if form.longitude.errors %} is-invalid{% endif %}"
+                           value="{{ form.longitude.value|default:'' }}">
+                    {% for error in form.longitude.errors %}
+                        <div class="text-danger small">{{ error }}</div>
+                    {% endfor %}
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">
+                <i class="bi bi-geo-alt"></i> Agregar estación
+            </button>
+            <div class="form-text mt-2">Haz clic en el mapa para tomar las coordenadas.</div>
+        </form>
+    </div>
+</div>
+
+<div class="card shadow-sm">
+    <div class="card-body">
+        <h2 class="h6 card-title mb-3">
+            <i class="bi bi-list-ul"></i> Estaciones ({{ stations|length }})
+        </h2>
+
+        {% if stations %}
+            <ul class="list-group list-group-flush">
+                {% for station in stations %}
+                    <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                        <div>
+                            <strong>{{ station.name }}</strong>
+                            <br>
+                            <small class="text-soft">
+                                {{ station.latitude|floatformat:4 }}, {{ station.longitude|floatformat:4 }}
+                            </small>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                hx-post="{% url 'core:station-delete' trap_project.pk station.pk %}"
+                                hx-target="#stationsColumn"
+                                hx-swap="outerHTML"
+                                hx-confirm="¿Eliminar la estación «{{ station.name }}» y todos sus registros?">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="text-soft mb-0 small">
+                Aún no hay estaciones. Haz clic en el mapa y agrega la primera.
+            </p>
+        {% endif %}
+    </div>
+</div>

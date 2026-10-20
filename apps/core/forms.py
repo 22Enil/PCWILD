@@ -9,7 +9,7 @@ import uuid
 from django import forms
 from django.core.files.storage import default_storage
 
-from .models import TrapProject
+from .models import Station, TrapProject
 
 MAX_PORTADA_MB = 5
 
@@ -155,3 +155,51 @@ def guardar_portada_temporal(imagen):
     extension = os.path.splitext(imagen.name)[1].lower() or ".jpg"
     ruta = default_storage.save(f"temp/wizard_{uuid.uuid4().hex}{extension}", imagen)
     return ruta, os.path.basename(imagen.name)
+
+
+class StationForm(PasoWizardForm):
+    """Nueva estación: coordenadas con rangos reales y nombre único en el proyecto."""
+
+    step_title = "Nueva estación"
+
+    name = forms.CharField(label="Nombre de la estación", max_length=100)
+    latitude = forms.DecimalField(
+        label="Latitud",
+        max_digits=9,
+        decimal_places=6,
+        min_value=-90,
+        max_value=90,
+        error_messages={
+            "max_value": "La latitud no puede superar 90°.",
+            "min_value": "La latitud no puede ser menor a -90°.",
+        },
+        widget=forms.NumberInput(attrs={"step": "any"}),
+    )
+    longitude = forms.DecimalField(
+        label="Longitud",
+        max_digits=9,
+        decimal_places=6,
+        min_value=-180,
+        max_value=180,
+        error_messages={
+            "max_value": "La longitud no puede superar 180°.",
+            "min_value": "La longitud no puede ser menor a -180°.",
+        },
+        widget=forms.NumberInput(attrs={"step": "any"}),
+    )
+
+    def __init__(self, *args, trap_project=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.trap_project = trap_project
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        if self.trap_project is not None:
+            existe = Station.objects.filter(
+                project=self.trap_project, name__iexact=name
+            ).exists()
+            if existe:
+                raise forms.ValidationError(
+                    "Ya existe una estación con ese nombre en este proyecto."
+                )
+        return name

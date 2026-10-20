@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}{{ trap_project.name }} — {{ project.name|default:"PCWILD" }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/vendor/leaflet/leaflet.css' %}">
+<style>
+    #mapaEstaciones { height: 520px; border-radius: 12px; border: 1px solid var(--border-color); }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb small">
+                <li class="breadcrumb-item"><a href="{% url 'core:project-list' %}">Mis proyectos</a></li>
+                <li class="breadcrumb-item active" aria-current="page">{{ trap_project.name }}</li>
+            </ol>
+        </nav>
+
+        <div class="d-flex flex-wrap justify-content-between align-items-start mb-4 gap-2">
+            <div>
+                <h1 class="h3 mb-1">{{ trap_project.name }}</h1>
+                <p class="text-soft mb-0">
+                    <i class="bi bi-tag"></i> {{ trap_project.get_project_type_display }}
+                    {% if trap_project.organization %} · {{ trap_project.organization }}{% endif %}
+                    {% if trap_project.start_date %} · {{ trap_project.start_date|date:"M Y" }}{% endif %}
+                    {% if trap_project.use_ai %} · <span class="badge bg-primary"><i class="bi bi-robot"></i> IA</span>{% endif %}
+                </p>
+            </div>
+            <a href="{% url 'core:project-list' %}" class="btn btn-outline-secondary btn-sm">
+                <i class="bi bi-arrow-left"></i> Volver
+            </a>
+        </div>
+
+        {% if trap_project.description %}
+            <p class="lead text-soft">{{ trap_project.description }}</p>
+        {% endif %}
+
+        <div class="row g-4 mt-2">
+            <!-- Mapa -->
+            <div class="col-lg-8">
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <h2 class="h6 card-title mb-3">
+                            <i class="bi bi-geo-alt"></i> Estaciones en el mapa —
+                            haz clic para elegir coordenadas
+                        </h2>
+                        <div id="mapaEstaciones"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Columna de estaciones (HTMX): formulario + lista -->
+            <div class="col-lg-4" id="stationsColumn">
+                {% include "core/projects/_stations_column.html" %}
+            </div>
+        </div>
+
+    </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/vendor/leaflet.js' %}"></script>
+<script>
+    (function () {
+        const urlJson = "{% url 'core:stations-json' trap_project.pk %}";
+        const mapa = L.map("mapaEstaciones");
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            maxZoom: 19,
+            attribution: "&copy; OpenStreetMap",
+        }).addTo(mapa);
+
+        let marcadores = [];
+
+        function dibujarEstaciones() {
+            fetch(urlJson)
+                .then((r) => r.json())
+                .then((datos) => {
+                    marcadores.forEach((m) => mapa.removeLayer(m));
+                    marcadores = [];
+                    if (datos.stations.length) {
+                        const puntos = [];
+                        datos.stations.forEach((e) => {
+                            const m = L.marker([e.lat, e.lon]).addTo(mapa).bindPopup(e.name);
+                            marcadores.push(m);
+                            puntos.push([e.lat, e.lon]);
+                        });
+                        mapa.fitBounds(puntos, { padding: [30, 30], maxZoom: 14 });
+                    } else {
+                        mapa.setView([-9.19, -75.01], 5);
+                    }
+                });
+        }
+
+        // Clic en el mapa → rellena el formulario de nueva estación
+        mapa.on("click", function (ev) {
+            const campoLat = document.getElementById("id_latitude");
+            const campoLon = document.getElementById("id_longitude");
+            if (campoLat && campoLon) {
+                campoLat.value = ev.latlng.lat.toFixed(6);
+                campoLon.value = ev.latlng.lng.toFixed(6);
+                document.getElementById("id_name").focus();
+            }
+        });
+
+        // Tras crear/borrar por HTMX (cabecera HX-Trigger), refresca los marcadores
+        document.body.addEventListener("stations:changed", dibujarEstaciones);
+
+        dibujarEstaciones();
+    })();
+</script>
+{% endblock %}
