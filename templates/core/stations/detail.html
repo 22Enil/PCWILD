@@ -349,12 +349,20 @@
                 return;
             }
 
-            // 2) Badge → ciclar esa tarjeta (local + debounce)
+            // 2) Badge → ciclar esa tarjeta (local + debounce).
+            //    El badge ENFOCA su registro: la selección colapsa a él
+            //    y el espejo del sidebar sigue a la etiqueta ciclada.
             const badge = ev.target.closest(".detection-badge");
             if (badge) {
                 ev.stopPropagation();
                 const card = badge.closest("[data-detection-id]");
                 const detectionId = card.dataset.detectionId;
+
+                if (seleccion.size !== 1 || !seleccion.has(detectionId)) {
+                    seleccion.clear();
+                    seleccion.add(detectionId);
+                }
+
                 const orden = ordenEtiquetas();
                 const actual = badge.dataset.labelId || "none";
                 const indice = Math.max(0, orden.indexOf(actual));
@@ -362,6 +370,8 @@
 
                 badge.dataset.labelId = siguiente;
                 badge.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
+
+                refrescarUI();  // colapsa la selección y espeja la etiqueta ciclada
 
                 clearTimeout(timersDebounce.get(detectionId));
                 timersDebounce.set(
