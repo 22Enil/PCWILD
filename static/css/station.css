@@ -99,3 +99,28 @@
     outline: 3px solid var(--primary-color);
     outline-offset: -3px;
 }
+
+/* F2.5 Pieza C — lupa (zoom-lens, puerto de projectCWL) */
+
+.image-container {
+    position: relative;
+    overflow: hidden;
+}
+
+.image-container .card-img-top {
+    display: block;
+    width: 100%;
+}
+
+.zoom-lens {
+    position: absolute;
+    width: 120px;
+    height: 120px;
+    border: 2px solid rgba(255, 255, 255, 0.8);
+    border-radius: 6px;
+    display: none;
+    pointer-events: none;   /* los clics atraviesan: la selección no se rompe */
+    background-repeat: no-repeat;
+    background-size: 300% 300%;
+    z-index: 10;
+}

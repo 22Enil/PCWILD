@@ -719,14 +719,20 @@ class AsignarEtiquetasTests(BaseConMiembro):
         self.assertIsNone(det_ajena.label)
 
     def test_tarjeta_en_galeria_tiene_ancla_y_url(self):
-        url_detalle = reverse(
-            "core:station-detail",
-            kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
-        )
-        response = self.client.get(url_detalle)
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            self.detection.image = imagen_png("foto_001.jpg")
+            self.detection.save()
+            url_detalle = reverse(
+                "core:station-detail",
+                kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
+            )
+            response = self.client.get(url_detalle)
         self.assertContains(response, 'id="det-%d"' % self.detection.pk)
         self.assertContains(response, 'data-detection-id="%d"' % self.detection.pk)
         self.assertContains(response, "etiquetar/")
+        self.assertContains(response, 'class="zoom-lens"')
+        self.assertContains(response, 'class="image-container"')
 
 
 class LoteEtiquetasTests(BaseConMiembro):

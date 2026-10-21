@@ -11,10 +11,13 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
          data-url="{% url 'core:assign-label' trap_project.pk station.pk detection.pk %}"
          title="Clic: asignar etiqueta activa · Clic en la etiqueta: ciclar">
         {% if detection.image %}
-            <img src="{{ detection.image.url }}" class="card-img-top"
-                 alt="{{ detection.original_filename }}"
-                 style="height: 170px; object-fit: cover;"
-                 loading="lazy">
+            <div class="image-container">
+                <img src="{{ detection.image.url }}" class="card-img-top zoom-target"
+                     alt="{{ detection.original_filename }}"
+                     style="height: 170px; object-fit: cover;"
+                     loading="lazy">
+                <div class="zoom-lens"></div>
+            </div>
         {% endif %}
         <div class="card-body p-2">
             <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">

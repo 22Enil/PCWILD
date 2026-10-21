@@ -422,6 +422,69 @@
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
 
+        // --- Lupa (Pieza C): puerto del zoom-lens de projectCWL, con
+        // eventos delegados en document para sobrevivir a los swaps.
+        // La matemática replica la original: tamaño cover, offsets por
+        // object-position center, zoom 300% (background-size en CSS).
+
+        document.addEventListener("mouseover", function (ev) {
+            const contenedor = ev.target.closest(".image-container");
+            if (!contenedor) return;
+            const img = contenedor.querySelector(".zoom-target");
+            const lens = contenedor.querySelector(".zoom-lens");
+            if (!img || !lens || !img.complete || !img.naturalWidth) return;
+
+            const rect = contenedor.getBoundingClientRect();
+            const naturalWidth = img.naturalWidth;
+            const naturalHeight = img.naturalHeight;
+            lens.style.backgroundImage = "url('" + img.src + "')";
+
+            let displayedWidth, displayedHeight, offsetX, offsetY;
+            const containerRatio = rect.width / rect.height;
+            const imageRatio = naturalWidth / naturalHeight;
+            if (imageRatio > containerRatio) {
+                displayedHeight = rect.height;
+                displayedWidth = naturalWidth * (rect.height / naturalHeight);
+                offsetX = (displayedWidth - rect.width) / 2;
+                offsetY = 0;
+            } else {
+                displayedWidth = rect.width;
+                displayedHeight = naturalHeight * (rect.width / naturalWidth);
+                offsetX = 0;
+                offsetY = (displayedHeight - rect.height) / 2;
+            }
+            contenedor.__lens = { rect, displayedWidth, displayedHeight, offsetX, offsetY, lens };
+        });
+
+        document.addEventListener("mousemove", function (ev) {
+            if (!ev.target.closest) return;
+            const contenedor = ev.target.closest(".image-container");
+
+            if (!contenedor || !contenedor.__lens) {
+                // Fuera de toda imagen: ocultar lentes visibles
+                document.querySelectorAll(".zoom-lens").forEach(function (l) {
+                    if (l.style.display === "block") l.style.display = "none";
+                });
+                return;
+            }
+
+            const d = contenedor.__lens;
+            const lens = d.lens;
+            const x = ev.clientX - d.rect.left;
+            const y = ev.clientY - d.rect.top;
+            const lensSize = 120;
+
+            lens.style.display = "block";
+            const lensX = Math.max(0, Math.min(x - lensSize / 2, d.rect.width - lensSize));
+            const lensY = Math.max(0, Math.min(y - lensSize / 2, d.rect.height - lensSize));
+            lens.style.left = lensX + "px";
+            lens.style.top = lensY + "px";
+
+            const realX = (x + d.offsetX) / d.displayedWidth;
+            const realY = (y + d.offsetY) / d.displayedHeight;
+            lens.style.backgroundPosition = (realX * 100) + "% " + (realY * 100) + "%";
+        });
+
         refrescarUI();
     })();
 </script>
