@@ -124,3 +124,52 @@
     background-size: 300% 300%;
     z-index: 10;
 }
+
+/* F2.5 Pieza C.5 — tira de navegación entre estaciones (puerto projectCWL) */
+
+.estaciones-nav {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    width: 100%;
+}
+
+.estacion-nav-link {
+    flex: 0 0 auto;
+    width: 84px;
+    text-align: center;
+    text-decoration: none;
+    color: var(--text-main);
+}
+
+.estacion-nav-link img {
+    width: 100%;
+    height: 54px;
+    object-fit: cover;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+
+.estacion-nav-link span {
+    font-size: 0.72rem;
+    padding-top: 2px;
+}
+
+.estacion-nav-link.actual img {
+    outline: 3px solid var(--primary-color);
+    outline-offset: -3px;
+}
+
+.estacion-nav-link.actual span {
+    font-weight: 700;
+}
+
+.estaciones-nav::-webkit-scrollbar {
+    height: 6px;
+}
+
+.estaciones-nav::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 3px;
+}

@@ -811,3 +811,43 @@ class LoteEtiquetasTests(BaseConMiembro):
     def test_lote_sin_ids_redirige(self):
         response = self.client.post(self.url, {"label_id": self.vacio.pk})
         self.assertEqual(response.status_code, 302)
+
+
+class TiraEstacionesTests(BaseConMiembro):
+    """F2.5 Pieza C.5: navegación entre estaciones dentro de una estación."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConTira", project_type="monitoreo",
+        )
+        self.est_a = Station.objects.create(
+            project=self.trap, name="Alpha", latitude=-9.1, longitude=-75.0
+        )
+        self.est_b = Station.objects.create(
+            project=self.trap, name="Beta", latitude=-9.2, longitude=-75.1
+        )
+        self.url_a = reverse(
+            "core:station-detail",
+            kwargs={"pk": self.trap.pk, "station_pk": self.est_a.pk},
+        )
+
+    def test_tira_muestra_todas_y_resalta_la_actual(self):
+        response = self.client.get(self.url_a)
+        self.assertContains(response, "Estaciones del proyecto")
+        self.assertContains(response, "Alpha")
+        self.assertContains(response, "Beta")
+        self.assertContains(response, "estacion-nav-link actual")
+        # El enlace lleva a la otra estación
+        url_b = reverse(
+            "core:station-detail",
+            kwargs={"pk": self.trap.pk, "station_pk": self.est_b.pk},
+        )
+        self.assertContains(response, f'href="{url_b}"')
+
+    def test_tira_no_muestra_estaciones_de_otro_proyecto(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoTira")
+        Station.objects.create(project=ajeno, name="SecretaX", latitude=1, longitude=1)
+        response = self.client.get(self.url_a)
+        self.assertNotContains(response, "SecretaX")

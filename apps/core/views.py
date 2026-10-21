@@ -465,6 +465,8 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         paginator = Paginator(detections, 12)
         context["detections"] = paginator.get_page(self.request.GET.get("page"))
         context["trap_project"] = station.project
+        # F2.5 C.5: tira de navegación entre estaciones del proyecto
+        context["stations"] = station.project.stations.all().order_by("id")
 
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
