@@ -1,0 +1,79 @@
+/* F2.5 — Sidebar de etiquetas (puerto del diseño de projectCWL,
+   adaptado a las variables de tema del proyecto). */
+
+.sidebar-etiquetas {
+    width: 210px;
+    padding: 12px;
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--card-bg);
+    color: var(--text-main);
+    position: sticky;
+    top: 96px;
+    align-self: flex-start;
+    transition: width 0.25s ease;
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+.sidebar-etiquetas.collapsed {
+    width: 58px;
+}
+
+.sidebar-etiquetas.collapsed .link-text {
+    display: none;
+}
+
+.sidebar-etiquetas.collapsed input {
+    display: none;
+}
+
+.sidebar-etiquetas.collapsed .label-item {
+    justify-content: center;
+}
+
+.label-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 58vh;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.label-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--sidebar-bg);
+    color: var(--text-main);
+    font-size: 0.82rem;
+    cursor: pointer;
+    user-select: none;
+    border: 1px solid transparent;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.label-item:hover {
+    border-color: var(--primary-color);
+}
+
+.label-item.active {
+    background: var(--primary-color);
+    color: #fff;
+}
+
+.label-item .bi {
+    flex: 0 0 auto;
+}
+
+.label-list::-webkit-scrollbar {
+    width: 6px;
+}
+
+.label-list::-webkit-scrollbar-thumb {
+    background: var(--border-color);
+    border-radius: 3px;
+}

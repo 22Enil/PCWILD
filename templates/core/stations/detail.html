@@ -1,6 +1,11 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ station.name }} — {{ trap_project.name }}{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/station.css' %}">
+{% endblock %}
 
 {% block content %}
 <section class="py-5">
@@ -35,92 +40,130 @@
             </a>
         </div>
 
-        <!-- Barra de herramientas: los registros mandan, las acciones en modales -->
-        <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
-            <h2 class="h5 mb-0">
-                <i class="bi bi-images"></i>
-                Registros <span class="text-soft">({{ detections.paginator.count }})</span>
-            </h2>
-            <div class="d-flex gap-2">
-                <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal"
-                        data-bs-target="#modalSubir">
-                    <i class="bi bi-upload"></i> Subir registros
-                </button>
-                {# F2.5: etiquetado en pantalla completa, filtros, acciones masivas #}
-            </div>
-        </div>
+        <div class="row g-4">
+            <!-- Columna principal: barra + galería -->
+            <div class="col">
 
-        <!-- Galería de lado a lado (2 / 3 / 4 tarjetas por fila) -->
-        {% if detections %}
-            <div class="row g-3 mb-2">
-                {% for detection in detections %}
-                    <div class="col-6 col-md-4 col-lg-3">
-                        <div class="card h-100 shadow-sm">
-                            {% if detection.image %}
-                                <img src="{{ detection.image.url }}" class="card-img-top"
-                                     alt="{{ detection.original_filename }}"
-                                     style="height: 170px; object-fit: cover;"
-                                     loading="lazy">
-                            {% endif %}
-                            <div class="card-body p-2">
-                                <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">
-                                    {{ detection.original_filename|default:"—" }}
-                                </p>
-                                <span class="badge bg-secondary">
-                                    {% if detection.label_ia %}
-                                        {{ detection.label_ia }} (IA)
-                                    {% elif detection.label %}
-                                        {{ detection.label }}
-                                    {% else %}
-                                        Pendiente
-                                    {% endif %}
-                                </span>
-                            </div>
-                        </div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
+                    <h2 class="h5 mb-0">
+                        <i class="bi bi-images"></i>
+                        Registros <span class="text-soft">({{ detections.paginator.count }})</span>
+                    </h2>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal"
+                                data-bs-target="#modalEtiquetas" title="Agregar especies del catálogo global">
+                            <i class="bi bi-tags"></i> Etiquetas
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="modal"
+                                data-bs-target="#modalSubir">
+                            <i class="bi bi-upload"></i> Subir registros
+                        </button>
                     </div>
-                {% endfor %}
-            </div>
-
-            {% if detections.paginator.num_pages > 1 %}
-                <nav aria-label="Páginas de registros" class="mt-4">
-                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <small class="text-soft">
-                            Página {{ detections.number }} de {{ detections.paginator.num_pages }}
-                            ({{ detections.start_index }}–{{ detections.end_index }}
-                            de {{ detections.paginator.count }})
-                        </small>
-                        <div>
-                            {% if detections.has_previous %}
-                                <a href="?page={{ detections.previous_page_number }}"
-                                   class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-chevron-left"></i> Anterior
-                                </a>
-                            {% endif %}
-                            {% if detections.has_next %}
-                                <a href="?page={{ detections.next_page_number }}"
-                                   class="btn btn-sm btn-outline-secondary">
-                                    Siguiente <i class="bi bi-chevron-right"></i>
-                                </a>
-                            {% endif %}
-                        </div>
-                    </div>
-                </nav>
-            {% endif %}
-        {% else %}
-            <div class="card shadow-sm">
-                <div class="card-body text-center py-5">
-                    <i class="bi bi-camera fs-1 text-secondary"></i>
-                    <p class="text-soft mt-3 mb-3">
-                        Esta estación aún no tiene registros.<br>
-                        Sube el primer corte de fotos con el botón «Subir registros».
-                    </p>
-                    <button type="button" class="btn btn-primary" data-bs-toggle="modal"
-                            data-bs-target="#modalSubir">
-                        <i class="bi bi-upload"></i> Subir registros
-                    </button>
                 </div>
+
+                {% if detections %}
+                    <div class="row g-3 mb-2">
+                        {% for detection in detections %}
+                            <div class="col-6 col-md-4 col-lg-3">
+                                <div class="card h-100 shadow-sm">
+                                    {% if detection.image %}
+                                        <img src="{{ detection.image.url }}" class="card-img-top"
+                                             alt="{{ detection.original_filename }}"
+                                             style="height: 170px; object-fit: cover;"
+                                             loading="lazy">
+                                    {% endif %}
+                                    <div class="card-body p-2">
+                                        <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">
+                                            {{ detection.original_filename|default:"—" }}
+                                        </p>
+                                        <span class="badge bg-secondary">
+                                            {% if detection.label_ia %}
+                                                {{ detection.label_ia }} (IA)
+                                            {% elif detection.label %}
+                                                {{ detection.label.display_common_name }}
+                                            {% else %}
+                                                Pendiente
+                                            {% endif %}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        {% endfor %}
+                    </div>
+
+                    {% if detections.paginator.num_pages > 1 %}
+                        <nav aria-label="Páginas de registros" class="mt-4">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                <small class="text-soft">
+                                    Página {{ detections.number }} de {{ detections.paginator.num_pages }}
+                                    ({{ detections.start_index }}–{{ detections.end_index }}
+                                    de {{ detections.paginator.count }})
+                                </small>
+                                <div>
+                                    {% if detections.has_previous %}
+                                        <a href="?page={{ detections.previous_page_number }}"
+                                           class="btn btn-sm btn-outline-secondary">
+                                            <i class="bi bi-chevron-left"></i> Anterior
+                                        </a>
+                                    {% endif %}
+                                    {% if detections.has_next %}
+                                        <a href="?page={{ detections.next_page_number }}"
+                                           class="btn btn-sm btn-outline-secondary">
+                                            Siguiente <i class="bi bi-chevron-right"></i>
+                                        </a>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </nav>
+                    {% endif %}
+                {% else %}
+                    <div class="card shadow-sm">
+                        <div class="card-body text-center py-5">
+                            <i class="bi bi-camera fs-1 text-secondary"></i>
+                            <p class="text-soft mt-3 mb-3">
+                                Esta estación aún no tiene registros.<br>
+                                Sube el primer corte de fotos con el botón «Subir registros».
+                            </p>
+                            <button type="button" class="btn btn-primary" data-bs-toggle="modal"
+                                    data-bs-target="#modalSubir">
+                                <i class="bi bi-upload"></i> Subir registros
+                            </button>
+                        </div>
+                    </div>
+                {% endif %}
+
             </div>
-        {% endif %}
+
+            <!-- Sidebar de etiquetas (F2.5, puerto del diseño de projectCWL) -->
+            <aside class="col-auto">
+                <div id="sidebarEtiquetas" class="sidebar-etiquetas collapsed">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <h2 class="h6 mb-0 link-text">Etiquetas</h2>
+                        <button id="toggleSidebar" class="btn btn-sm btn-outline-secondary" type="button"
+                                title="Expandir / colapsar">
+                            <i class="bi bi-tag"></i>
+                        </button>
+                    </div>
+
+                    <input type="search" id="buscarEtiqueta" class="form-control form-control-sm mb-3"
+                           placeholder="Buscar etiqueta…" aria-label="Buscar etiqueta">
+
+                    <div class="label-list" id="listaEtiquetas">
+                        <div class="label-item" data-label-id="none" title="Quitar etiqueta">
+                            <i class="bi bi-x-circle"></i>
+                            <span class="link-text">Sin etiqueta</span>
+                        </div>
+                        {% for label in labels %}
+                            <div class="label-item" data-label-id="{{ label.id }}"
+                                 title="{{ label.display_scientific_name }}">
+                                <i class="bi bi-tag"></i>
+                                <span class="link-text">{{ label.display_common_name }}</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </aside>
+        </div>
 
     </div>
 </section>
@@ -157,4 +200,67 @@
         </div>
     </div>
 </div>
+
+<!-- Modal selector de especies del catálogo global (F2.5 Pieza A) -->
+<div class="modal fade" id="modalEtiquetas" tabindex="-1" aria-labelledby="tituloModalEtiquetas" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tituloModalEtiquetas">
+                    <i class="bi bi-tags"></i> Agregar especies a este proyecto
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-soft small">
+                    Elige del catálogo global las especies con las que trabaja este proyecto.
+                    Las etiquetas <strong>Vacío</strong> y <strong>Persona</strong> ya vienen incluidas.
+                </p>
+                {% if catalogo_disponible %}
+                    {% for global in catalogo_disponible %}
+                        <form method="post"
+                              action="{% url 'core:add-project-label' trap_project.pk station.pk %}"
+                              class="d-flex justify-content-between align-items-center py-2 border-bottom">
+                            {% csrf_token %}
+                            <input type="hidden" name="global_label_id" value="{{ global.pk }}">
+                            <div>
+                                <strong>{{ global.common_name }}</strong>
+                                {% if global.scientific_name and global.scientific_name != global.common_name %}
+                                    <br><small class="text-soft">{{ global.scientific_name }}</small>
+                                {% endif %}
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-plus-lg"></i> Agregar
+                            </button>
+                        </form>
+                    {% endfor %}
+                {% else %}
+                    <p class="mb-0 text-soft">Ya agregaste todas las especies del catálogo global.</p>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    (function () {
+        // Sidebar de etiquetas: colapsar/expandir y búsqueda en vivo
+        const sidebar = document.getElementById("sidebarEtiquetas");
+        document.getElementById("toggleSidebar")?.addEventListener("click", function () {
+            sidebar.classList.toggle("collapsed");
+        });
+
+        document.getElementById("buscarEtiqueta")?.addEventListener("input", function () {
+            const filtro = this.value.toLowerCase();
+            document.querySelectorAll("#listaEtiquetas .label-item").forEach(function (item) {
+                item.style.display = item.textContent.toLowerCase().includes(filtro) ? "" : "none";
+            });
+        });
+    })();
+</script>
 {% endblock %}

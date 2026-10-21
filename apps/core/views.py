@@ -28,7 +28,14 @@ from .mixins import (
     ProjectMemberRequiredMixin,
     project_member_required,
 )
-from .models import Station, TrapProject, TrapProjectAccess
+from .models import (
+    GlobalLabel,
+    Label,
+    Station,
+    TrapProject,
+    TrapProjectAccess,
+    crear_catalogo_inicial,
+)
 
 
 class HomeView(ProjectContextMixin, TemplateView):
@@ -240,6 +247,9 @@ class TrapProjectWizardView(ProjectMemberRequiredMixin, View):
             TrapProjectAccess.objects.create(
                 user=request.user, trap_project=trap_project, role="creator"
             )
+            # F2.5: catálogo inicial con las etiquetas de excepción
+            # (Vacío, Persona); las especies las elige el usuario.
+            crear_catalogo_inicial(trap_project)
 
         # La portada se mueve del temporal a su ubicación definitiva.
         temp_path = datos.get("cover_temp")
@@ -455,6 +465,19 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         paginator = Paginator(detections, 12)
         context["detections"] = paginator.get_page(self.request.GET.get("page"))
         context["trap_project"] = station.project
+
+        # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
+        # global aún no elegidas (selector).
+        trap = station.project
+        context["labels"] = Label.objects.filter(group__project=trap).select_related(
+            "global_label"
+        )
+        en_proyecto = Label.objects.filter(group__project=trap).values_list(
+            "global_label_id", flat=True
+        )
+        context["catalogo_disponible"] = GlobalLabel.objects.filter(
+            is_exception=False
+        ).exclude(pk__in=en_proyecto)
         return context
 
 
@@ -496,5 +519,29 @@ def detection_upload(request, pk, station_pk):
         )
     if errores:
         messages.warning(request, "No se subieron: " + "; ".join(errores))
+
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+# --- F2.5 Pieza A: catálogo de etiquetas del proyecto -----------------------
+
+
+@project_member_required()
+@require_POST
+def add_project_label(request, pk, station_pk):
+    """Agrega una especie del catálogo global a las etiquetas del proyecto."""
+    trap = _trap_project_con_acceso(request, pk)
+    global_label = get_object_or_404(GlobalLabel, pk=request.POST.get("global_label_id"))
+
+    ya_esta = Label.objects.filter(
+        group__project=trap, global_label=global_label
+    ).exists()
+    if not ya_esta:
+        grupo = crear_catalogo_inicial(trap)  # crea el grupo si falta
+        grupo.labels.create(
+            common_name=global_label.common_name,
+            scientific_name=global_label.scientific_name,
+            global_label=global_label,
+        )
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)

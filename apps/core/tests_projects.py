@@ -517,3 +517,102 @@ class SubidaRegistrosTests(BaseConMiembro):
         self.assertContains(response, "foto_013.jpg")  # la más nueva, página 1
         response_pag2 = self.client.get(self.url_detalle + "?page=2")
         self.assertContains(response_pag2, "foto_000.jpg")
+
+
+class CatalogoEtiquetasTests(BaseConMiembro):
+    """F2.5 Pieza A: catálogo global, catálogo por proyecto y selector."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConEtiquetas", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+        self.url_agregar = reverse(
+            "core:add-project-label",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def test_catalogo_global_sembrado(self):
+        from .models import GlobalLabel
+        nombres = set(GlobalLabel.objects.values_list("common_name", flat=True))
+        self.assertIn("Vacío", nombres)
+        self.assertIn("Persona", nombres)
+        self.assertIn("Mazama americana", nombres)
+        self.assertEqual(GlobalLabel.objects.filter(is_exception=True).count(), 2)
+
+    def test_proyecto_nuevo_nace_con_excepciones(self):
+        from .models import Label, crear_catalogo_inicial
+        crear_catalogo_inicial(self.trap)
+        nombres = set(
+            Label.objects.filter(group__project=self.trap).values_list(
+                "common_name", flat=True
+            )
+        )
+        self.assertEqual(nombres, {"Vacío", "Persona"})
+
+    def test_wizard_crea_catalogo_con_excepciones(self):
+        """El flujo completo del wizard deja el proyecto con Vacío/Persona."""
+        url_paso = lambda n: reverse("core:project-create-step", kwargs={"step": n})
+        self.client.post(url_paso(1), {"name": "ConCatalogo", "project_type": "monitoreo"})
+        self.client.post(url_paso(2), {})
+        self.client.post(url_paso(3), {})
+        self.client.post(url_paso(4), {}, follow=True)
+        from .models import Label
+        trap = TrapProject.objects.get(name="ConCatalogo")
+        nombres = set(
+            Label.objects.filter(group__project=trap).values_list("common_name", flat=True)
+        )
+        self.assertEqual(nombres, {"Vacío", "Persona"})
+
+    def test_agregar_especie_del_catalogo_global(self):
+        from .models import GlobalLabel, Label
+        especie = GlobalLabel.objects.get(common_name="Puma concolor")
+        response = self.client.post(
+            self.url_agregar, {"global_label_id": especie.pk}, follow=True
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            Label.objects.filter(
+                group__project=self.trap, global_label=especie
+            ).exists()
+        )
+        # El sidebar de la estación ya la muestra
+        self.assertContains(response, "Puma concolor")
+
+    def test_agregar_especie_dos_veces_no_duplica(self):
+        from .models import GlobalLabel, Label
+        especie = GlobalLabel.objects.get(common_name="Puma concolor")
+        self.client.post(self.url_agregar, {"global_label_id": especie.pk})
+        self.client.post(self.url_agregar, {"global_label_id": especie.pk})
+        self.assertEqual(
+            Label.objects.filter(
+                group__project=self.trap, global_label=especie
+            ).count(),
+            1,
+        )
+
+    def test_agregar_sin_acceso_da_404(self):
+        from .models import GlobalLabel
+        especie = GlobalLabel.objects.get(common_name="Puma concolor")
+        intruso = User.objects.create_user("intruso4", password="Bosque2026!denso")
+        ProjectMembership.objects.create(user=intruso, project=self.tenant, role="member")
+        self.client.force_login(intruso)
+        response = self.client.post(self.url_agregar, {"global_label_id": especie.pk})
+        self.assertEqual(response.status_code, 404)
+
+    def test_sidebar_y_selector_en_estacion(self):
+        from .models import crear_catalogo_inicial
+        crear_catalogo_inicial(self.trap)
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, 'id="sidebarEtiquetas"')
+        self.assertContains(response, "Sin etiqueta")
+        self.assertContains(response, "Vacío")
+        # El selector muestra las especies aún no agregadas
+        self.assertContains(response, "Tayassu pecari")

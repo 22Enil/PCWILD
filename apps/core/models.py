@@ -429,12 +429,38 @@ class Camera(models.Model):
 class GlobalLabel(models.Model):
     common_name = models.CharField(max_length=100)
     scientific_name = models.CharField(max_length=150, blank=True, null=True)
+    # Excepciones (Vacío, Persona): se copian a todo proyecto nuevo y no
+    # aparecen en el selector de especies. Nota de diseño: los vehículos se
+    # etiquetan como Persona (decisión de Enil, 2026-10-21).
+    is_exception = models.BooleanField(default=False)
 
     class Meta:
         indexes = [models.Index(fields=["common_name"])]
 
     def __str__(self):
         return self.common_name
+
+
+def crear_catalogo_inicial(trap_project):
+    """Crea el grupo de etiquetas de un proyecto con las excepciones
+    (Vacío, Persona). Las especies las agrega el usuario desde el
+    catálogo global según su estudio.
+    """
+    grupo = trap_project.label_groups.first()
+    if grupo is None:
+        grupo = trap_project.label_groups.create(name="Catálogo")
+
+    for global_label in GlobalLabel.objects.filter(is_exception=True):
+        existe = Label.objects.filter(
+            group__project=trap_project, global_label=global_label
+        ).exists()
+        if not existe:
+            grupo.labels.create(
+                common_name=global_label.common_name,
+                scientific_name=global_label.scientific_name,
+                global_label=global_label,
+            )
+    return grupo
 
 
 class LabelGroup(models.Model):
