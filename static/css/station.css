@@ -92,3 +92,10 @@
 .detection-badge:hover {
     filter: brightness(1.15);
 }
+
+/* F2.5 Pieza B.5 — selección de registros */
+
+.det-card.seleccionada {
+    outline: 3px solid var(--primary-color);
+    outline-offset: -3px;
+}

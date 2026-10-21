@@ -1,0 +1,12 @@
+{% load static %}
+{% comment %}
+Parcial HTMX de la rejilla de registros de la pagina actual. El wrapper
+galeriaRegistros vive DENTRO del parcial para sobrevivir swaps. La fuente
+de verdad es la base: siempre se re-renderiza desde Detection.
+{% endcomment %}
+
+<div class="row g-3 mb-2" id="galeriaRegistros">
+    {% for detection in detections %}
+        {% include "core/stations/_detection_card.html" %}
+    {% endfor %}
+</div>

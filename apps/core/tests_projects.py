@@ -727,3 +727,81 @@ class AsignarEtiquetasTests(BaseConMiembro):
         self.assertContains(response, 'id="det-%d"' % self.detection.pk)
         self.assertContains(response, 'data-detection-id="%d"' % self.detection.pk)
         self.assertContains(response, "etiquetar/")
+
+
+class LoteEtiquetasTests(BaseConMiembro):
+    """F2.5 Pieza B.5: asignación en lote a la selección."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import Detection, Label, crear_catalogo_inicial
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Lotes", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(self.trap)
+        grupo = self.trap.label_groups.first()
+        self.vacio = Label.objects.get(group=grupo, common_name="Vacío")
+        self.estacion = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.dets = [
+            Detection.objects.create(station=self.estacion, original_filename=f"f{i}.jpg")
+            for i in range(3)
+        ]
+        self.url = reverse(
+            "core:bulk-assign-label",
+            kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
+        )
+
+    def test_lote_asigna_y_valida_todos(self):
+        ids = ",".join(str(d.pk) for d in self.dets)
+        response = self.client.post(
+            self.url,
+            {"label_id": self.vacio.pk, "detection_ids": ids, "page": "1"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="galeriaRegistros"')
+        for d in self.dets:
+            d.refresh_from_db()
+            self.assertEqual(d.label, self.vacio)
+            self.assertTrue(d.is_validated)
+            self.assertEqual(d.validated_by, self.usuario)
+
+    def test_lote_none_limpia(self):
+        for d in self.dets:
+            d.label = self.vacio
+            d.is_validated = True
+            d.save()
+        ids = ",".join(str(d.pk) for d in self.dets)
+        self.client.post(
+            self.url, {"label_id": "none", "detection_ids": ids},
+            headers={"HX-Request": "true"},
+        )
+        for d in self.dets:
+            d.refresh_from_db()
+            self.assertIsNone(d.label)
+            self.assertFalse(d.is_validated)
+
+    def test_lote_con_registro_ajeno_da_404(self):
+        ajena = self.crear_proyecto_ajeno("AjenaLote")
+        estacion_ajena = Station.objects.create(
+            project=ajena, name="EA", latitude=1, longitude=1
+        )
+        from .models import Detection
+        det_ajena = Detection.objects.create(
+            station=estacion_ajena, original_filename="x.jpg"
+        )
+        ids = f"{self.dets[0].pk},{det_ajena.pk}"
+        response = self.client.post(
+            self.url, {"label_id": self.vacio.pk, "detection_ids": ids},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 404)
+        self.dets[0].refresh_from_db()
+        self.assertIsNone(self.dets[0].label)
+
+    def test_lote_sin_ids_redirige(self):
+        response = self.client.post(self.url, {"label_id": self.vacio.pk})
+        self.assertEqual(response.status_code, 302)

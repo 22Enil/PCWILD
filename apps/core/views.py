@@ -592,3 +592,59 @@ def assign_detection_label(request, pk, station_pk, detection_id):
         )
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
+def bulk_assign_label(request, pk, station_pk):
+    """Asigna una etiqueta a varios registros a la vez (selección múltiple).
+
+    Un solo POST; la respuesta es la rejilla de la página actual
+    re-renderizada desde la base (fuente única de verdad).
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+
+    label_id = request.POST.get("label_id", "none")
+    ids_crudos = [x for x in request.POST.get("detection_ids", "").split(",") if x]
+    if not ids_crudos:
+        messages.error(request, "No se recibieron registros seleccionados.")
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    try:
+        ids = [int(x) for x in ids_crudos]
+    except ValueError:
+        return HttpResponse("Ids inválidos", status=400)
+
+    detections = Detection.objects.filter(station=station, pk__in=ids)
+    if detections.count() != len(set(ids)):
+        # Algún registro no pertenece a esta estación: no revela nada más
+        return HttpResponse("Registro no encontrado", status=404)
+
+    if label_id == "none":
+        detections.update(
+            label=None, is_validated=False, is_corrected=None, validated_by=None
+        )
+    else:
+        label = get_object_or_404(Label, pk=label_id, group__project=station.project)
+        detections.update(
+            label=label,
+            is_validated=True,
+            is_corrected=False,
+            validated_by=request.user,
+        )
+
+    if request.headers.get("HX-Request"):
+        page = request.POST.get("page") or "1"
+        paginator = Paginator(station.detections.order_by("-created_at"), 12)
+        return render(
+            request,
+            "core/stations/_gallery_grid.html",
+            {
+                "detections": paginator.get_page(page),
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+            },
+        )
+
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)

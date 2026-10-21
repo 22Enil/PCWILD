@@ -45,11 +45,20 @@
             <div class="col">
 
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
-                    <h2 class="h5 mb-0">
-                        <i class="bi bi-images"></i>
-                        Registros <span class="text-soft">({{ detections.paginator.count }})</span>
-                    </h2>
-                    <div class="d-flex gap-2">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h2 class="h5 mb-0">
+                            <i class="bi bi-images"></i>
+                            Registros <span class="text-soft">({{ detections.paginator.count }})</span>
+                        </h2>
+                        <span id="contadorSeleccion" class="badge text-bg-primary d-none"></span>
+                    </div>
+                    <div class="d-flex gap-2 align-items-center">
+                        <div class="form-check mb-0 d-none" id="checkPaginaWrapper">
+                            <input class="form-check-input" type="checkbox" id="seleccionarPagina">
+                            <label class="form-check-label small" for="seleccionarPagina">
+                                Seleccionar página
+                            </label>
+                        </div>
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal"
                                 data-bs-target="#modalEtiquetas" title="Agregar especies del catálogo global">
                             <i class="bi bi-tags"></i> Etiquetas
@@ -62,11 +71,7 @@
                 </div>
 
                 {% if detections %}
-                    <div class="row g-3 mb-2">
-                        {% for detection in detections %}
-                            {% include "core/stations/_detection_card.html" %}
-                        {% endfor %}
-                    </div>
+                    {% include "core/stations/_gallery_grid.html" %}
 
                     {% if detections.paginator.num_pages > 1 %}
                         <nav aria-label="Páginas de registros" class="mt-4">
@@ -239,22 +244,23 @@
             });
         });
 
-        // --- Etiquetado (Pieza B). La fuente de verdad es el servidor:
-        // cada asignación hace POST y la tarjeta se re-renderiza desde
-        // la base. El ciclado es local + debounce (700 ms) para grabar
-        // solo la etiqueta final, sin spam de peticiones.
+        // --- Etiquetado (Piezas B + B.5). Modelo de selección con espejo:
+        // el clic en tarjeta SOLO selecciona (jamás asigna); el foco del
+        // sidebar se deriva de la selección (1 → espeja su etiqueta,
+        // N o 0 → sin foco). La asignación nace del clic en una etiqueta
+        // del sidebar (lote a los seleccionados, 1 POST, la rejilla se
+        // re-renderiza desde la base) o del ciclado del badge (debounce).
 
-        let etiquetaActiva = "none";
+        const seleccion = new Set();
         const timersDebounce = new Map();
+        const urlLote = "{% url 'core:bulk-assign-label' trap_project.pk station.pk %}";
 
         function items() {
             return [...document.querySelectorAll("#listaEtiquetas .label-item")];
         }
 
-        function refrescarActivo() {
-            items().forEach(function (item) {
-                item.classList.toggle("active", item.dataset.labelId === etiquetaActiva);
-            });
+        function tarjetas() {
+            return [...document.querySelectorAll("[data-detection-id]")];
         }
 
         function nombreDe(id) {
@@ -266,7 +272,52 @@
             return items().map(function (i) { return i.dataset.labelId; });
         }
 
-        function asignar(url, detectionId, labelId) {
+        function enfocarSidebar(labelId) {
+            items().forEach(function (item) {
+                item.classList.toggle("active", item.dataset.labelId === String(labelId));
+            });
+        }
+
+        // Re-sincroniza toda la UI tras cualquier cambio (selección o swap)
+        function refrescarUI() {
+            const hayTarjetas = tarjetas().length > 0;
+            document.getElementById("checkPaginaWrapper")?.classList.toggle("d-none", !hayTarjetas);
+
+            tarjetas().forEach(function (card) {
+                card.classList.toggle("seleccionada", seleccion.has(card.dataset.detectionId));
+            });
+
+            const contador = document.getElementById("contadorSeleccion");
+            if (contador) {
+                if (seleccion.size > 0) {
+                    contador.classList.remove("d-none");
+                    contador.textContent = seleccion.size + " seleccionada" + (seleccion.size !== 1 ? "s" : "");
+                } else {
+                    contador.classList.add("d-none");
+                }
+            }
+
+            // Espejo: 1 seleccionado → sidebar refleja SU etiqueta; N/0 → sin foco
+            if (seleccion.size === 1) {
+                const card = tarjetas().find(function (c) {
+                    return c.dataset.detectionId === [...seleccion][0];
+                });
+                const badge = card?.querySelector(".detection-badge");
+                enfocarSidebar(badge ? badge.dataset.labelId || "none" : "none");
+            } else {
+                enfocarSidebar(null);
+            }
+
+            // Checkbox de página: marcado si TODAS las visibles están seleccionadas
+            const check = document.getElementById("seleccionarPagina");
+            if (check && hayTarjetas) {
+                check.checked = tarjetas().every(function (c) {
+                    return seleccion.has(c.dataset.detectionId);
+                });
+            }
+        }
+
+        function asignarIndividual(url, detectionId, labelId) {
             clearTimeout(timersDebounce.get(detectionId));
             timersDebounce.delete(detectionId);
             htmx.ajax("POST", url, {
@@ -277,15 +328,28 @@
         }
 
         document.body.addEventListener("click", function (ev) {
-            // 1) Clic en etiqueta del sidebar → se vuelve la activa
+            // 1) Etiqueta del sidebar → asignar a los seleccionados (lote)
             const item = ev.target.closest(".label-item");
             if (item) {
-                etiquetaActiva = item.dataset.labelId;
-                refrescarActivo();
+                const labelId = item.dataset.labelId;
+                if (seleccion.size > 0) {
+                    const page = new URLSearchParams(location.search).get("page") || "1";
+                    htmx.ajax("POST", urlLote, {
+                        target: "#galeriaRegistros",
+                        swap: "outerHTML",
+                        values: {
+                            label_id: labelId,
+                            detection_ids: [...seleccion].join(","),
+                            page: page,
+                        },
+                    });
+                } else {
+                    enfocarSidebar(labelId);  // solo foco visual, no asigna
+                }
                 return;
             }
 
-            // 2) Clic en el badge de una tarjeta → ciclar (local + debounce)
+            // 2) Badge → ciclar esa tarjeta (local + debounce)
             const badge = ev.target.closest(".detection-badge");
             if (badge) {
                 ev.stopPropagation();
@@ -296,7 +360,6 @@
                 const indice = Math.max(0, orden.indexOf(actual));
                 const siguiente = orden[(indice + 1) % orden.length];
 
-                // pintura local transitoria; la verdad llega con el swap
                 badge.dataset.labelId = siguiente;
                 badge.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
 
@@ -304,18 +367,52 @@
                 timersDebounce.set(
                     detectionId,
                     setTimeout(function () {
-                        asignar(card.dataset.url, detectionId, siguiente);
+                        asignarIndividual(card.dataset.url, detectionId, siguiente);
                     }, 700)
                 );
                 return;
             }
 
-            // 3) Clic en la tarjeta → asignar la etiqueta activa (ya mismo)
+            // 3) Tarjeta → toggle en la selección (jamás asigna)
             const card = ev.target.closest("[data-detection-id]");
             if (card) {
-                asignar(card.dataset.url, card.dataset.detectionId, etiquetaActiva);
+                const id = card.dataset.detectionId;
+                if (seleccion.has(id)) seleccion.delete(id);
+                else seleccion.add(id);
+                refrescarUI();
+                return;
+            }
+
+            // 4) Clic en blanco (ni tarjeta ni sidebar ni modal) → des-seleccionar
+            if (!ev.target.closest("#sidebarEtiquetas") && !ev.target.closest(".modal")) {
+                if (seleccion.size > 0) {
+                    seleccion.clear();
+                    refrescarUI();
+                }
             }
         });
+
+        // Esc también des-selecciona
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && seleccion.size > 0) {
+                seleccion.clear();
+                refrescarUI();
+            }
+        });
+
+        // Checkbox "Seleccionar página"
+        document.getElementById("seleccionarPagina")?.addEventListener("change", function () {
+            tarjetas().forEach(function (card) {
+                if (this.checked) seleccion.add(card.dataset.detectionId);
+                else seleccion.delete(card.dataset.detectionId);
+            }, this);
+            refrescarUI();
+        });
+
+        // Tras cada swap (ciclo individual o lote) re-sincronizar selección
+        document.body.addEventListener("htmx:afterSettle", refrescarUI);
+
+        refrescarUI();
     })();
 </script>
 {% endblock %}
