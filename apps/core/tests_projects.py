@@ -616,3 +616,114 @@ class CatalogoEtiquetasTests(BaseConMiembro):
         self.assertContains(response, "Vacío")
         # El selector muestra las especies aún no agregadas
         self.assertContains(response, "Tayassu pecari")
+
+
+class AsignarEtiquetasTests(BaseConMiembro):
+    """F2.5 Pieza B: asignar/ciclar etiquetas con la base como verdad."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import Detection, Label, crear_catalogo_inicial
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Etiquetado", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(self.trap)
+        grupo = self.trap.label_groups.first()
+        especie = Label.objects.create(
+            group=grupo, common_name="Puma concolor",
+            scientific_name="Puma concolor",
+        )
+        self.estacion = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.detection = Detection.objects.create(
+            station=self.estacion, original_filename="foto_001.jpg"
+        )
+        self.especie = especie
+        self.url = reverse(
+            "core:assign-label",
+            kwargs={
+                "pk": self.trap.pk,
+                "station_pk": self.estacion.pk,
+                "detection_id": self.detection.pk,
+            },
+        )
+
+    def test_asignar_etiqueta_valida_el_registro(self):
+        response = self.client.post(
+            self.url, {"label_id": self.especie.pk}, headers={"HX-Request": "true"}
+        )
+        self.assertEqual(response.status_code, 200)
+        # La tarjeta devuelta se re-renderiza desde la base
+        self.assertContains(response, "Puma concolor")
+        self.assertContains(response, 'id="det-%d"' % self.detection.pk)
+
+        self.detection.refresh_from_db()
+        self.assertEqual(self.detection.label, self.especie)
+        self.assertTrue(self.detection.is_validated)
+        self.assertEqual(self.detection.validated_by, self.usuario)
+
+    def test_asignar_none_limpia_y_desvalida(self):
+        self.detection.label = self.especie
+        self.detection.is_validated = True
+        self.detection.save()
+        self.client.post(self.url, {"label_id": "none"}, headers={"HX-Request": "true"})
+        self.detection.refresh_from_db()
+        self.assertIsNone(self.detection.label)
+        self.assertFalse(self.detection.is_validated)
+        self.assertContains(self.client.post(self.url, {"label_id": "none"}, headers={"HX-Request": "true"}), "Pendiente")
+
+    def test_etiqueta_de_otro_proyecto_rechazada(self):
+        from .models import GlobalLabel, Label, crear_catalogo_inicial
+        otro = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="OtroEtiquetado", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(otro)
+        global_especie = GlobalLabel.objects.get(common_name="Mazama americana")
+        etiqueta_ajena = Label.objects.create(
+            group=otro.label_groups.first(),
+            common_name="Mazama americana",
+            global_label=global_especie,
+        )
+        response = self.client.post(
+            self.url, {"label_id": etiqueta_ajena.pk}, headers={"HX-Request": "true"}
+        )
+        self.assertEqual(response.status_code, 404)
+        self.detection.refresh_from_db()
+        self.assertIsNone(self.detection.label)
+
+    def test_deteccion_de_otro_proyecto_da_404(self):
+        from .models import Detection
+        ajena = self.crear_proyecto_ajeno("AjenaDeteccion")
+        estacion_ajena = Station.objects.create(
+            project=ajena, name="EA", latitude=1, longitude=1
+        )
+        det_ajena = Detection.objects.create(
+            station=estacion_ajena, original_filename="x.jpg"
+        )
+        response = self.client.post(
+            reverse(
+                "core:assign-label",
+                kwargs={
+                    "pk": ajena.pk,
+                    "station_pk": estacion_ajena.pk,
+                    "detection_id": det_ajena.pk,
+                },
+            ),
+            {"label_id": self.especie.pk},
+        )
+        self.assertEqual(response.status_code, 404)
+        det_ajena.refresh_from_db()
+        self.assertIsNone(det_ajena.label)
+
+    def test_tarjeta_en_galeria_tiene_ancla_y_url(self):
+        url_detalle = reverse(
+            "core:station-detail",
+            kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
+        )
+        response = self.client.get(url_detalle)
+        self.assertContains(response, 'id="det-%d"' % self.detection.pk)
+        self.assertContains(response, 'data-detection-id="%d"' % self.detection.pk)
+        self.assertContains(response, "etiquetar/")

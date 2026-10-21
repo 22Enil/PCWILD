@@ -64,30 +64,7 @@
                 {% if detections %}
                     <div class="row g-3 mb-2">
                         {% for detection in detections %}
-                            <div class="col-6 col-md-4 col-lg-3">
-                                <div class="card h-100 shadow-sm">
-                                    {% if detection.image %}
-                                        <img src="{{ detection.image.url }}" class="card-img-top"
-                                             alt="{{ detection.original_filename }}"
-                                             style="height: 170px; object-fit: cover;"
-                                             loading="lazy">
-                                    {% endif %}
-                                    <div class="card-body p-2">
-                                        <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">
-                                            {{ detection.original_filename|default:"—" }}
-                                        </p>
-                                        <span class="badge bg-secondary">
-                                            {% if detection.label_ia %}
-                                                {{ detection.label_ia }} (IA)
-                                            {% elif detection.label %}
-                                                {{ detection.label.display_common_name }}
-                                            {% else %}
-                                                Pendiente
-                                            {% endif %}
-                                        </span>
-                                    </div>
-                                </div>
-                            </div>
+                            {% include "core/stations/_detection_card.html" %}
                         {% endfor %}
                     </div>
 
@@ -260,6 +237,84 @@
             document.querySelectorAll("#listaEtiquetas .label-item").forEach(function (item) {
                 item.style.display = item.textContent.toLowerCase().includes(filtro) ? "" : "none";
             });
+        });
+
+        // --- Etiquetado (Pieza B). La fuente de verdad es el servidor:
+        // cada asignación hace POST y la tarjeta se re-renderiza desde
+        // la base. El ciclado es local + debounce (700 ms) para grabar
+        // solo la etiqueta final, sin spam de peticiones.
+
+        let etiquetaActiva = "none";
+        const timersDebounce = new Map();
+
+        function items() {
+            return [...document.querySelectorAll("#listaEtiquetas .label-item")];
+        }
+
+        function refrescarActivo() {
+            items().forEach(function (item) {
+                item.classList.toggle("active", item.dataset.labelId === etiquetaActiva);
+            });
+        }
+
+        function nombreDe(id) {
+            const item = items().find(function (i) { return i.dataset.labelId === String(id); });
+            return item ? item.textContent.trim() : "";
+        }
+
+        function ordenEtiquetas() {
+            return items().map(function (i) { return i.dataset.labelId; });
+        }
+
+        function asignar(url, detectionId, labelId) {
+            clearTimeout(timersDebounce.get(detectionId));
+            timersDebounce.delete(detectionId);
+            htmx.ajax("POST", url, {
+                target: "#det-" + detectionId,
+                swap: "outerHTML",
+                values: { label_id: labelId },
+            });
+        }
+
+        document.body.addEventListener("click", function (ev) {
+            // 1) Clic en etiqueta del sidebar → se vuelve la activa
+            const item = ev.target.closest(".label-item");
+            if (item) {
+                etiquetaActiva = item.dataset.labelId;
+                refrescarActivo();
+                return;
+            }
+
+            // 2) Clic en el badge de una tarjeta → ciclar (local + debounce)
+            const badge = ev.target.closest(".detection-badge");
+            if (badge) {
+                ev.stopPropagation();
+                const card = badge.closest("[data-detection-id]");
+                const detectionId = card.dataset.detectionId;
+                const orden = ordenEtiquetas();
+                const actual = badge.dataset.labelId || "none";
+                const indice = Math.max(0, orden.indexOf(actual));
+                const siguiente = orden[(indice + 1) % orden.length];
+
+                // pintura local transitoria; la verdad llega con el swap
+                badge.dataset.labelId = siguiente;
+                badge.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
+
+                clearTimeout(timersDebounce.get(detectionId));
+                timersDebounce.set(
+                    detectionId,
+                    setTimeout(function () {
+                        asignar(card.dataset.url, detectionId, siguiente);
+                    }, 700)
+                );
+                return;
+            }
+
+            // 3) Clic en la tarjeta → asignar la etiqueta activa (ya mismo)
+            const card = ev.target.closest("[data-detection-id]");
+            if (card) {
+                asignar(card.dataset.url, card.dataset.detectionId, etiquetaActiva);
+            }
         });
     })();
 </script>

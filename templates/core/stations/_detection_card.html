@@ -1,0 +1,35 @@
+{% load static %}
+{% comment %}
+Parcial HTMX de una tarjeta de registro. El wrapper det-<id> vive DENTRO
+del parcial (leccion del ancla) para que el swap outerHTML preserve el
+destino y la columna Bootstrap de la rejilla. La fuente de verdad es la
+base: esta tarjeta siempre se re-renderiza desde Detection.
+{% endcomment %}
+
+<div class="col-6 col-md-4 col-lg-3" id="det-{{ detection.pk }}">
+    <div class="card h-100 shadow-sm det-card" data-detection-id="{{ detection.pk }}"
+         data-url="{% url 'core:assign-label' trap_project.pk station.pk detection.pk %}"
+         title="Clic: asignar etiqueta activa · Clic en la etiqueta: ciclar">
+        {% if detection.image %}
+            <img src="{{ detection.image.url }}" class="card-img-top"
+                 alt="{{ detection.original_filename }}"
+                 style="height: 170px; object-fit: cover;"
+                 loading="lazy">
+        {% endif %}
+        <div class="card-body p-2">
+            <p class="small text-truncate mb-1" title="{{ detection.original_filename }}">
+                {{ detection.original_filename|default:"—" }}
+            </p>
+            <span class="badge detection-badge {% if detection.is_validated %}bg-success{% else %}bg-secondary{% endif %}"
+                  data-label-id="{{ detection.label.id|default:'none' }}">
+                {% if detection.label %}
+                    {{ detection.label.display_common_name }}{% if detection.is_validated %} ✓{% endif %}
+                {% elif detection.label_ia %}
+                    {{ detection.label_ia }} (IA)
+                {% else %}
+                    Pendiente
+                {% endif %}
+            </span>
+        </div>
+    </div>
+</div>

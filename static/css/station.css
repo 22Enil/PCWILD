@@ -77,3 +77,18 @@
     background: var(--border-color);
     border-radius: 3px;
 }
+
+/* F2.5 Pieza B — tarjetas de registro etiquetables */
+
+.det-card {
+    cursor: pointer;
+}
+
+.detection-badge {
+    cursor: pointer;
+    user-select: none;
+}
+
+.detection-badge:hover {
+    filter: brightness(1.15);
+}

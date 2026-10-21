@@ -45,6 +45,11 @@ urlpatterns = [
         name="add-project-label",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/etiquetar/",
+        views.assign_detection_label,
+        name="assign-label",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",

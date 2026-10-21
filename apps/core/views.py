@@ -545,3 +545,50 @@ def add_project_label(request, pk, station_pk):
         )
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+# --- F2.5 Pieza B: asignación de etiquetas (fuente de verdad: la base) -------
+
+from .models import Detection  # noqa: E402
+
+
+@project_member_required()
+@require_POST
+def assign_detection_label(request, pk, station_pk, detection_id):
+    """Asigna (o limpia con "none") la etiqueta de un registro.
+
+    La base de datos es la única fuente de verdad: la respuesta es la
+    tarjeta re-renderizada desde la base, que reemplaza a la actual.
+    Asignar una etiqueta manual valida el registro (palabra humana final).
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+
+    label_id = request.POST.get("label_id", "none")
+    if label_id == "none":
+        detection.label = None
+        detection.is_validated = False
+        detection.is_corrected = None
+    else:
+        label = get_object_or_404(
+            Label, pk=label_id, group__project=station.project
+        )
+        detection.label = label
+        detection.is_validated = True
+        detection.validated_by = request.user
+        detection.is_corrected = False
+    detection.save()
+
+    if request.headers.get("HX-Request"):
+        return render(
+            request,
+            "core/stations/_detection_card.html",
+            {
+                "detection": detection,
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+            },
+        )
+
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
