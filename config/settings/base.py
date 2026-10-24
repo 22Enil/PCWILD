@@ -101,3 +101,7 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Cabeceras de seguridad válidas también en desarrollo
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
+
+# T1: exiftool extrae las fechas EXIF al subir cada registro. Si no está
+# disponible, los registros quedan "pendientes" para el trabajador (T2).
+EXIFTOOL_PATH = config("EXIFTOOL_PATH", default="exiftool")

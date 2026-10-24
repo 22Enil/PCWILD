@@ -2,7 +2,7 @@
 
 Pieza 1: modelos RecordMetadata (1:1) y captured_at/captured_at_source.
 """
-from datetime import datetime
+from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.utils import timezone
 
@@ -73,3 +73,158 @@ class ModeloMetadatosTests(BaseConMiembro):
         self.assertEqual(metadata.fecha_de_fuente("DateTimeOriginal"), fecha)
         self.assertIsNone(metadata.fecha_de_fuente("CreateDate"))
         self.assertIsNone(metadata.fecha_de_fuente("FuenteInventada"))
+
+
+# --- Pieza 2: extracción EXIF en la subida ----------------------------------
+
+import shutil
+import tempfile
+import unittest
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.test import SimpleTestCase, override_settings
+from django.urls import reverse
+
+from .exif import ExiftoolError, parse_fecha, registrar_metadatos
+from .tests_projects import imagen_png
+
+
+class ParseFechaTests(SimpleTestCase):
+    """El parser: texto exiftool -> datetime consciente, o None si es basura."""
+
+    def test_fecha_con_zona_horaria(self):
+        valor = parse_fecha("2024-03-05 14:32:00+05:00")
+        self.assertIsNotNone(valor)
+        esperado = datetime(2024, 3, 5, 14, 32, tzinfo=dt_timezone.utc) - timedelta(hours=5)
+        self.assertEqual(valor, esperado)
+
+    def test_fecha_sin_zona_se_interpreta_en_hora_local(self):
+        valor = parse_fecha("2024-03-05 14:32:00")
+        self.assertIsNotNone(valor)
+        self.assertIsNotNone(valor.tzinfo)
+        self.assertEqual((valor.year, valor.month, valor.day, valor.hour), (2024, 3, 5, 14))
+
+    def test_fecha_cero_exif_devuelve_none(self):
+        self.assertIsNone(parse_fecha("0000-00-00 00:00:00"))
+
+    def test_texto_basura_o_vacio_devuelve_none(self):
+        self.assertIsNone(parse_fecha("NA"))
+        self.assertIsNone(parse_fecha(""))
+        self.assertIsNone(parse_fecha(None))
+        # Formato EXIF crudo (sin -d) no se guarda como fecha inventada
+        self.assertIsNone(parse_fecha("2024:03:05 10:00:00"))
+
+
+class ExtraccionEnSubidaTests(BaseConMiembro):
+    """La subida crea metadatos 1:1 y elige captured_at por prioridad."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConExif", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_subida = reverse(
+            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def subir(self):
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            return self.client.post(
+                self.url_subida, {"imagenes": [imagen_png("cam1_0001.jpg")]}, follow=True
+            )
+
+    def test_subida_extrae_y_prefiere_datetime_original(self):
+        original = timezone.make_aware(datetime(2024, 3, 5, 14, 30))
+        creacion = timezone.make_aware(datetime(2024, 3, 6, 9, 0))
+        with patch(
+            "apps.core.exif.extraer_fechas",
+            return_value={
+                "DateTimeOriginal": original,
+                "CreateDate": creacion,
+                "ModifyDate": None,
+                "FileModifyDate": None,
+                "FileCreateDate": None,
+            },
+        ):
+            response = self.subir()
+        self.assertContains(response, "Se subieron 1 registro.")
+        detection = self.station.detections.get()
+        self.assertEqual(detection.captured_at, original)
+        self.assertEqual(detection.captured_at_source, "DateTimeOriginal")
+        self.assertEqual(detection.metadata.estado, "extraido")
+        self.assertEqual(detection.metadata.create_date, creacion)
+
+    def test_subida_sin_original_usa_create_date(self):
+        creacion = timezone.make_aware(datetime(2024, 3, 6, 9, 0))
+        with patch(
+            "apps.core.exif.extraer_fechas",
+            return_value={
+                "DateTimeOriginal": None,
+                "CreateDate": creacion,
+                "ModifyDate": None,
+                "FileModifyDate": None,
+                "FileCreateDate": None,
+            },
+        ):
+            self.subir()
+        detection = self.station.detections.get()
+        self.assertEqual(detection.captured_at, creacion)
+        self.assertEqual(detection.captured_at_source, "CreateDate")
+
+    def test_archivo_sin_fechas_queda_extraido_con_captured_at_null(self):
+        sin_fechas = {etiqueta: None for etiqueta in (
+            "DateTimeOriginal", "CreateDate", "ModifyDate", "FileModifyDate", "FileCreateDate"
+        )}
+        with patch("apps.core.exif.extraer_fechas", return_value=sin_fechas):
+            response = self.subir()
+        self.assertContains(response, "Se subieron 1 registro.")
+        detection = self.station.detections.get()
+        self.assertEqual(detection.metadata.estado, "extraido")
+        self.assertIsNone(detection.captured_at)
+        self.assertIsNone(detection.captured_at_source)
+
+    def test_fallo_de_exiftool_deja_pendiente_y_no_bloquea(self):
+        with patch(
+            "apps.core.exif.extraer_fechas", side_effect=ExiftoolError("no existe")
+        ):
+            response = self.subir()
+        self.assertContains(response, "Se subieron 1 registro.")
+        self.assertContains(response, "pendiente")
+        detection = self.station.detections.get()
+        self.assertEqual(detection.metadata.estado, "pendiente")
+        self.assertIsNone(detection.captured_at)
+        self.assertIsNone(detection.metadata.create_date)
+
+
+class ExiftoolRealTests(BaseConMiembro):
+    """Plomería real con el exiftool del servidor (se omite si no está)."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ExifReal", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+
+    @unittest.skipUnless(shutil.which("exiftool"), "exiftool no está instalado")
+    def test_png_simple_extrae_fechas_de_archivo(self):
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            detection = self.station.detections.create(image=imagen_png("real_0001.jpg"))
+            metadata = registrar_metadatos(detection)
+            detection.refresh_from_db()
+        self.assertEqual(metadata.estado, "extraido")
+        # Un PNG sin EXIF igual trae las fechas del sistema de archivos
+        self.assertIsNotNone(metadata.file_modify_date)
+        self.assertIsNotNone(metadata.file_create_date)
+        # Sin DateTimeOriginal ni CreateDate no se inventa captured_at
+        self.assertIsNone(detection.captured_at)

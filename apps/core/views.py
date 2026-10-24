@@ -24,6 +24,7 @@ from .forms import (
     StationForm,
     guardar_portada_temporal,
 )
+from .exif import registrar_metadatos
 from .mixins import (
     ProjectContextMixin,
     ProjectMemberRequiredMixin,
@@ -529,19 +530,28 @@ def detection_upload(request, pk, station_pk):
 
     errores = []
     aceptadas = 0
+    pendientes = 0
     for archivo in archivos:
         error = validar_registro_imagen(archivo)
         if error:
             errores.append(error)
             continue
-        station.detections.create(image=archivo)
+        detection = station.detections.create(image=archivo)
+        # T1: EXIF en la subida; si exiftool falla, el registro queda
+        # pendiente para el trabajador (T2) sin bloquear la subida.
+        metadata = registrar_metadatos(detection)
+        if metadata.estado == "pendiente":
+            pendientes += 1
         aceptadas += 1
 
     if aceptadas:
-        messages.success(
-            request,
-            f"Se subieron {aceptadas} registro{'s' if aceptadas != 1 else ''}.",
-        )
+        mensaje = f"Se subieron {aceptadas} registro{'s' if aceptadas != 1 else ''}."
+        if pendientes:
+            mensaje += (
+                f" {pendientes} queda{'n' if pendientes != 1 else ''}"
+                " pendiente(s) de extracción de fechas (lo completará el trabajador)."
+            )
+        messages.success(request, mensaje)
     if errores:
         messages.warning(request, "No se subieron: " + "; ".join(errores))
 
