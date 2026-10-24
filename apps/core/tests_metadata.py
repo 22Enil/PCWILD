@@ -561,6 +561,8 @@ class CortesTests(BaseConMiembro):
         self.assertContains(response, "cortes:changed")
         # El panel fijo anterior desapareció
         self.assertNotContains(response, 'id="cortesPanel"')
+        # El modal refresca su contenido al abrirse (no muestra datos viejos)
+        self.assertContains(response, "shown.bs.modal")
 
     def test_crear_corte_en_estacion_ajena_da_404(self):
         ajeno = self.crear_proyecto_ajeno("AjenoCortes")

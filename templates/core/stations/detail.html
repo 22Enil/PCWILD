@@ -573,6 +573,17 @@
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
 
+        // El modal de cortes se refresca cada vez que se abre: su contenido
+        // es una foto del momento en que se cargó la página y los cambios
+        // desde los cards (fuente) o el botón de sugerencia lo dejaban viejo.
+        document.getElementById("modalCortes")?.addEventListener("shown.bs.modal", function () {
+            htmx.ajax("GET", location.pathname, {
+                target: "#cortesCuerpo",
+                swap: "outerHTML",
+                select: "#cortesCuerpo",
+            });
+        });
+
         // --- Cambio de fuente en un card (T1): la tarjeta se re-renderiza
         // sola; la barra de acciones puede ganar/perder la sugerencia
         // "Aplicar al corte", así que se refresca al instante.
