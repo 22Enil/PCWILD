@@ -650,3 +650,37 @@ def bulk_assign_label(request, pk, station_pk):
         )
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+def station_records_json(request, pk, station_pk):
+    """Página de registros en JSON para el modal de pantalla completa (F2.5 D).
+
+    Misma fuente de verdad que la galería: el mismo queryset y paginador;
+    el modal lee de aquí y nunca inventa estado.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+    paginator = Paginator(station.detections.order_by("-created_at"), 12)
+    page = paginator.get_page(request.GET.get("page") or "1")
+
+    registros = [
+        {
+            "id": d.pk,
+            "url": d.image.url if d.image else None,
+            "filename": d.original_filename or "",
+            "label_id": str(d.label_id) if d.label_id else "none",
+            "label": (
+                d.label.display_common_name if d.label
+                else (d.label_ia or None)
+            ),
+            "validado": d.is_validated,
+        }
+        for d in page.object_list
+    ]
+    return JsonResponse({
+        "page": page.number,
+        "num_pages": paginator.num_pages,
+        "count": paginator.count,
+        "start_index": page.start_index(),
+        "registros": registros,
+    })

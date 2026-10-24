@@ -851,3 +851,55 @@ class TiraEstacionesTests(BaseConMiembro):
         Station.objects.create(project=ajeno, name="SecretaX", latitude=1, longitude=1)
         response = self.client.get(self.url_a)
         self.assertNotContains(response, "SecretaX")
+
+
+class RegistrosJsonTests(BaseConMiembro):
+    """F2.5 Pieza D: endpoint JSON que alimenta el modal de pantalla completa."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import Detection, Label, crear_catalogo_inicial
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConJson", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(self.trap)
+        vacio = Label.objects.get(
+            group__project=self.trap, common_name="Vacío"
+        )
+        self.estacion = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        d1 = Detection.objects.create(station=self.estacion, original_filename="a.jpg")
+        d1.label = vacio
+        d1.is_validated = True
+        d1.save()
+        Detection.objects.create(station=self.estacion, original_filename="b.jpg")
+        self.url = reverse(
+            "core:station-records-json",
+            kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
+        )
+
+    def test_json_estructura_y_etiquetas(self):
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        datos = response.json()
+        self.assertEqual(datos["count"], 2)
+        self.assertEqual(len(datos["registros"]), 2)
+        primero = datos["registros"][0]
+        self.assertIn("id", primero)
+        self.assertIn("url", primero)
+        self.assertIn("label_id", primero)
+        self.assertIn("validado", primero)
+        etiquetado = next(r for r in datos["registros"] if r["filename"] == "a.jpg")
+        self.assertEqual(etiquetado["label"], "Vacío")
+        self.assertTrue(etiquetado["validado"])
+        pendiente = next(r for r in datos["registros"] if r["filename"] == "b.jpg")
+        self.assertEqual(pendiente["label_id"], "none")
+
+    def test_json_sin_acceso_da_404(self):
+        intruso = User.objects.create_user("intruso5", password="Bosque2026!denso")
+        ProjectMembership.objects.create(user=intruso, project=self.tenant, role="member")
+        self.client.force_login(intruso)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 404)

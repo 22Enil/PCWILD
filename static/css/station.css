@@ -173,3 +173,82 @@
     background: var(--border-color);
     border-radius: 3px;
 }
+
+/* F2.5 Pieza D — modal de pantalla completa (puerto de projectCWL) */
+
+.modal-pantalla {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-pantalla .modal-fondo {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.88);
+}
+
+.modal-pantalla .modal-imagen {
+    position: relative;
+    z-index: 2;
+    max-height: 78vh;
+    max-width: 92%;
+    border-radius: 10px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+}
+
+.modal-pantalla .modal-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 3;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    background: rgba(0, 0, 0, 0.45);
+    color: #fff;
+    font-size: 1.3rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.modal-pantalla .modal-nav:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.modal-pantalla .modal-prev { left: 26px; }
+.modal-pantalla .modal-next { right: 26px; }
+
+.modal-pantalla .modal-cerrar {
+    position: absolute;
+    top: 18px;
+    right: 22px;
+    z-index: 3;
+    background: none;
+    border: 0;
+    color: #fff;
+    font-size: 2rem;
+    line-height: 1;
+}
+
+.modal-pantalla .modal-pie {
+    position: absolute;
+    bottom: 22px;
+    left: 0;
+    right: 0;
+    z-index: 3;
+    text-align: center;
+    color: #fff;
+}
+
+.modal-pantalla .modal-pie .detection-badge {
+    font-size: 0.85rem;
+    cursor: pointer;
+}

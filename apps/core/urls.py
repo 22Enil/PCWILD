@@ -55,6 +55,11 @@ urlpatterns = [
         name="bulk-assign-label",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros.json",
+        views.station_records_json,
+        name="station-records-json",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",
