@@ -250,8 +250,8 @@
     </div>
 </div>
 
-<!-- Modal de pantalla completa (F2.5 Pieza D). El sidebar permanece
-     accesible a la derecha: el fondo del modal se recorta con JS. -->
+<!-- Modal de pantalla completa (F2.5 Pieza D). El fondo se recorta para
+     dejar paso al sidebar propio del modo pantalla completa. -->
 <div id="modalPantalla" class="modal-pantalla d-none" aria-hidden="true">
     <div class="modal-fondo" id="modalFondo"></div>
     <button class="modal-cerrar" id="modalCerrar" type="button" aria-label="Cerrar">&times;</button>
@@ -266,6 +266,34 @@
         <div id="modalArchivo" class="small mb-1"></div>
         <span id="modalBadge" class="badge detection-badge bg-secondary" data-label-id="none"></span>
         <div id="modalContador" class="small mt-1" style="color: rgba(255,255,255,0.75)"></div>
+    </div>
+</div>
+
+<!-- Sidebar propio del modo pantalla completa: mismas etiquetas y
+     data-label-id que el de la página, de modo que los clics fluyen
+     por el mismo manejador delegado y el foco se sincroniza en ambos. -->
+<div id="sidebarModal" class="sidebar-modal" aria-hidden="true">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h2 class="h6 mb-0">Etiquetas</h2>
+        <button id="toggleSidebarModal" class="btn btn-sm btn-outline-secondary" type="button"
+                title="Expandir / colapsar">
+            <i class="bi bi-tag"></i>
+        </button>
+    </div>
+    <input type="search" id="buscarEtiquetaModal" class="form-control form-control-sm mb-3"
+           placeholder="Buscar etiqueta…" aria-label="Buscar etiqueta">
+    <div class="label-list" id="listaEtiquetasModal">
+        <div class="label-item" data-label-id="none" title="Quitar etiqueta">
+            <i class="bi bi-x-circle"></i>
+            <span class="link-text">Sin etiqueta</span>
+        </div>
+        {% for label in labels %}
+            <div class="label-item" data-label-id="{{ label.id }}"
+                 title="{{ label.display_scientific_name }}">
+                <i class="bi bi-tag"></i>
+                <span class="link-text">{{ label.display_common_name }}</span>
+            </div>
+        {% endfor %}
     </div>
 </div>
 {% endblock %}
@@ -325,7 +353,9 @@
         }
 
         function enfocarSidebar(labelId) {
-            items().forEach(function (item) {
+            // Global: sincroniza el foco en el sidebar de la página Y en el
+            // del modo pantalla completa (mismos data-label-id).
+            document.querySelectorAll(".label-item").forEach(function (item) {
                 item.classList.toggle("active", item.dataset.labelId === String(labelId));
             });
         }
@@ -529,16 +559,12 @@
         }
 
         function ajustarAnchoModal() {
-            // El fondo se recorta para dejar el sidebar accesible (como
-            // el modalSidebarSpace de projectCWL): el recorte es la
-            // distancia del borde izquierdo del sidebar al borde derecho
-            // de la ventana, más un aire.
-            const sidebar = document.getElementById("sidebarEtiquetas");
+            // El fondo queda PEGADO al sidebar del modal: el recorte es
+            // exactamente el ancho real del panel (230 o 58 colapsado).
+            const panel = document.getElementById("sidebarModal");
             const ancho = window.innerWidth;
-            const recorte = sidebar
-                ? ancho - sidebar.getBoundingClientRect().left + 14
-                : 14;
-            modal.style.right = Math.min(Math.max(recorte, 14), ancho - 120) + "px";
+            const recorte = panel ? panel.offsetWidth : 244;
+            modal.style.right = Math.min(recorte, Math.max(ancho - 120, 0)) + "px";
         }
 
         async function abrirModal(detectionId) {
@@ -550,12 +576,14 @@
             if (indiceModal === -1) indiceModal = 0;
             ajustarAnchoModal();
             modal.classList.remove("d-none");
+            document.getElementById("sidebarModal").style.display = "flex";
             modalAbierto = true;
             pintarModal();
         }
 
         function cerrarModal() {
             modal.classList.add("d-none");
+            document.getElementById("sidebarModal").style.display = "none";
             modalAbierto = false;
         }
 
@@ -628,8 +656,17 @@
             if (ev.key === "ArrowRight") moverModal(1);
         });
 
-        document.getElementById("toggleSidebar").addEventListener("click", function () {
-            if (modalAbierto) setTimeout(ajustarAnchoModal, 320);
+        document.getElementById("toggleSidebarModal")?.addEventListener("click", function () {
+            const panel = document.getElementById("sidebarModal");
+            panel.classList.toggle("collapsed");
+            setTimeout(ajustarAnchoModal, 280);  // tras la transición de ancho
+        });
+
+        document.getElementById("buscarEtiquetaModal")?.addEventListener("input", function () {
+            const filtro = this.value.toLowerCase();
+            document.querySelectorAll("#listaEtiquetasModal .label-item").forEach(function (item) {
+                item.style.display = item.textContent.toLowerCase().includes(filtro) ? "" : "none";
+            });
         });
 
         // Badge del modal: ciclar con el mismo debounce de la rejilla

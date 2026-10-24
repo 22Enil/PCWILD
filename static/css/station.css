@@ -255,3 +255,68 @@
     font-size: 0.85rem;
     cursor: pointer;
 }
+
+/* F2.5 Pieza D — sidebar propio del modo pantalla completa */
+
+.sidebar-modal {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 230px;
+    z-index: 1700;   /* sobre el fondo del modal (1500) */
+    display: none;
+    flex-direction: column;
+    padding: 16px 12px;
+    background: #101014;
+    color: #eee;
+}
+
+.sidebar-modal .label-item {
+    background: #1c1c22;
+    color: #eee;
+    border: 1px solid transparent;
+}
+
+.sidebar-modal .label-item:hover {
+    border-color: var(--primary-color);
+}
+
+.sidebar-modal .label-item.active {
+    background: var(--primary-color);
+    color: #fff;
+}
+
+.sidebar-modal input {
+    background: #1c1c22;
+    color: #eee;
+    border: 1px solid #333;
+}
+
+.sidebar-modal input::placeholder {
+    color: #9a9aa2;
+}
+
+.sidebar-modal h2 {
+    color: #eee;
+}
+
+/* Sidebar del modal colapsable (mismo patrón que el de la página) */
+
+.sidebar-modal {
+    transition: width 0.25s ease;
+}
+
+.sidebar-modal.collapsed {
+    width: 58px;
+}
+
+.sidebar-modal.collapsed .link-text,
+.sidebar-modal.collapsed input,
+.sidebar-modal.collapsed h2 {
+    display: none;
+}
+
+.sidebar-modal.collapsed .label-item {
+    justify-content: center;
+}

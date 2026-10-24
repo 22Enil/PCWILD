@@ -733,6 +733,9 @@ class AsignarEtiquetasTests(BaseConMiembro):
         self.assertContains(response, "etiquetar/")
         self.assertContains(response, 'class="zoom-lens"')
         self.assertContains(response, 'class="image-container"')
+        # Sidebar propio del modo pantalla completa (Pieza D)
+        self.assertContains(response, 'id="sidebarModal"')
+        self.assertContains(response, 'id="listaEtiquetasModal"')
 
 
 class LoteEtiquetasTests(BaseConMiembro):
