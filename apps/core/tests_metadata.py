@@ -722,3 +722,99 @@ class OffsetYCorteTests(BaseConMiembro):
             "camara_decia": "2024-01-01T00:00", "hora_real": "2024-01-01T01:00",
         })
         self.assertEqual(response.status_code, 404)
+
+
+# --- T1 ajuste: sugerencia "Aplicar al corte" ---------------------------------
+
+from .models import sugerencias_aplicar_al_corte
+
+
+class SugerenciaAplicarAlCorteTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="SugerenciaCorte", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.corte = Corte.objects.create(
+            station=self.station, name="Corte1",
+            fecha_inicio=lima(2026, 6, 1, 0), fecha_fin=lima(2026, 6, 30, 23),
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def registro(self, fuente=None, fecha=None):
+        deteccion = Detection.objects.create(
+            station=self.station,
+            captured_at=fecha or lima(2026, 6, 10, 8),
+            captured_at_source=fuente,
+        )
+        reasignar_cortes(self.station)
+        return deteccion
+
+    def test_dos_manuales_sugieren_aplicar_al_corte(self):
+        self.registro(fuente="ModifyDate")
+        self.registro(fuente="ModifyDate")
+        self.registro(fuente="DateTimeOriginal")
+        response = self.client.get(self.url_detalle)
+        # el ícono del botón es el marcador único (el texto también sale
+        # en un comentario del JS de la página)
+        self.assertContains(response, "bi-arrow-repeat")
+        self.assertContains(response, "ya usan «Modificación EXIF»")
+
+    def test_un_solo_manual_no_sugiere(self):
+        self.registro(fuente="FileModifyDate")
+        self.registro(fuente="DateTimeOriginal")
+        response = self.client.get(self.url_detalle)
+        self.assertNotContains(response, "bi-arrow-repeat")
+
+    def test_corte_ya_aplicado_entero_no_sugiere(self):
+        self.registro(fuente="ModifyDate")
+        self.registro(fuente="ModifyDate")
+        self.registro(fuente="ModifyDate")
+        sugerencias = sugerencias_aplicar_al_corte(self.station)
+        self.assertEqual(sugerencias, [])
+
+    def test_fuentes_automaticas_no_cuentan_como_patron(self):
+        self.registro(fuente="CreateDate")
+        self.registro(fuente="CreateDate")
+        self.registro(fuente="DateTimeOriginal")
+        sugerencias = sugerencias_aplicar_al_corte(self.station)
+        self.assertEqual(sugerencias, [])
+
+    def test_aplicar_desaparece_la_sugerencia(self):
+        self.registro(fuente="ModifyDate", fecha=lima(2026, 6, 5, 8))
+        self.registro(fuente="ModifyDate", fecha=lima(2026, 6, 6, 8))
+        tercero = self.registro(fuente="DateTimeOriginal", fecha=lima(2026, 6, 7, 8))
+        # la acción masiva solo aplica donde el archivo tiene el campo
+        RecordMetadata.objects.create(
+            detection=tercero, modify_date=lima(2026, 6, 7, 10)
+        )
+        url = reverse(
+            "core:corte-fuente",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk, "corte_pk": self.corte.pk},
+        )
+        response = self.client.post(
+            url, {"fuente": "ModifyDate"}, headers={"HX-Request": "true"}
+        )
+        self.assertEqual(response.status_code, 200)
+        tercero.refresh_from_db()
+        self.assertEqual(tercero.captured_at_source, "ModifyDate")
+        # Ya no queda nada por aplicar: la sugerencia desaparece
+        self.assertEqual(sugerencias_aplicar_al_corte(self.station), [])
+
+    def test_registros_sin_corte_no_generan_sugerencia(self):
+        Detection.objects.create(
+            station=self.station, captured_at=lima(2026, 8, 1, 8),
+            captured_at_source="FileCreateDate",
+        )
+        Detection.objects.create(
+            station=self.station, captured_at=lima(2026, 8, 2, 8),
+            captured_at_source="FileCreateDate",
+        )
+        sugerencias = sugerencias_aplicar_al_corte(self.station)
+        self.assertEqual(sugerencias, [])

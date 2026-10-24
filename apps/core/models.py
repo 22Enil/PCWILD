@@ -688,6 +688,52 @@ def corte_para_captura(station, captured_at):
     return None
 
 
+# Fuentes que la subida JAMÁS elige automáticamente: si un registro las
+# tiene, alguien las puso a mano desde el selector (T1).
+FUENTES_MANUALES = {"ModifyDate", "FileModifyDate", "FileCreateDate"}
+
+
+def sugerencias_aplicar_al_corte(station):
+    """Detecta el patrón "esta fuente va para todo el corte" (T1).
+
+    En campo, los archivos de un mismo corte suelen compartir
+    configuración: si 2+ registros de un corte comparten una fuente que
+    solo puede haberse puesto a mano (FUENTES_MANUALES), lo probable es
+    que el corte completo necesite esa corrección — y se ofrece el botón
+    "Aplicar al corte". Solo se sugiere si queda al menos un registro
+    del corte con otra fuente (aplicado todo, el botón desaparece).
+    """
+    from collections import Counter
+
+    cortes = {c.pk: c.name for c in station.cortes.all()}
+    totales = Counter()
+    manuales = Counter()
+    for corte_id, fuente in (
+        station.detections.exclude(corte__isnull=True)
+        .values_list("corte_id", "captured_at_source")
+    ):
+        totales[corte_id] += 1
+        if fuente in FUENTES_MANUALES:
+            manuales[(corte_id, fuente)] += 1
+
+    textos = dict(FUENTES_FECHA)
+    sugerencias = []
+    for (corte_id, fuente), cantidad in manuales.items():
+        if cantidad >= 2 and cantidad < totales[corte_id]:
+            sugerencias.append(
+                {
+                    "corte_pk": corte_id,
+                    "corte_nombre": cortes[corte_id],
+                    "valor": fuente,
+                    "texto": textos[fuente],
+                    "n": cantidad,
+                    "total": totales[corte_id],
+                }
+            )
+    sugerencias.sort(key=lambda s: (s["corte_pk"], s["valor"]))
+    return sugerencias
+
+
 def reasignar_cortes(station):
     """Auto-asignación por rango para TODOS los registros de la estación.
 

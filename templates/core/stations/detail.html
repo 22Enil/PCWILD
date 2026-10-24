@@ -71,8 +71,20 @@
             <div class="col">
 
                 <!-- Acciones de la estación (T1): el botón a la derecha queda
-                     visualmente arriba de "Subir registros" de la barra inferior -->
+                     visualmente arriba de "Subir registros" de la barra inferior.
+                     "Aplicar al corte" aparece cuando 2+ registros de un corte
+                     comparten una fuente puesta a mano y queda algo por aplicar. -->
                 <div class="d-flex justify-content-end gap-2 mb-2" id="accionesEstacion">
+                    {% for s in sugerencias_corte %}
+                    <button type="button" class="btn btn-sm btn-outline-warning flex-shrink-0"
+                            hx-post="{% url 'core:corte-fuente' trap_project.pk station.pk s.corte_pk %}"
+                            hx-vals='{"fuente": "{{ s.valor }}"}'
+                            hx-target="#cortesCuerpo" hx-swap="outerHTML"
+                            hx-confirm="¿Aplicar «{{ s.texto }}» a los {{ s.total }} registros de «{{ s.corte_nombre }}»? Después se reasignan por rango."
+                            title="Detectado: {{ s.n }} registros de «{{ s.corte_nombre }}» ya usan «{{ s.texto }}» manualmente">
+                        <i class="bi bi-arrow-repeat"></i> Aplicar al corte
+                    </button>
+                    {% endfor %}
                     <button type="button" class="btn btn-sm btn-outline-secondary"
                             data-bs-toggle="modal" data-bs-target="#modalCortes">
                         <i class="bi bi-scissors"></i> Corte
@@ -561,14 +573,26 @@
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
 
-        // --- Cortes (T1): al cambiar cortes (alta/edición/baja) la
-        // asignación por rango cambió en el servidor; la galería se
-        // re-renderiza desde la misma URL (selección solo el wrapper).
+        // --- Cortes (T1): al cambiar cortes (alta/edición/baja/fuente
+        // masiva) la asignación por rango cambió en el servidor; se
+        // re-renderizan desde la misma URL la galería, la barra de
+        // acciones (la sugerencia de fuente puede desaparecer)
+        // y el cuerpo del modal.
         document.body.addEventListener("cortes:changed", function () {
-            htmx.ajax("GET", location.pathname + location.search, {
+            const url = location.pathname + location.search;
+            // ENCADENADAS: llamadas simultaneas al mismo URL se abortan
+            // entre si. El cuerpo del modal no hace falta: cada POST ya
+            // lo actualiza (y refrescarlo borraria el mensaje resultado).
+            htmx.ajax("GET", url, {
                 target: "#galeriaRegistros",
                 swap: "outerHTML",
                 select: "#galeriaRegistros",
+            }).then(function () {
+                htmx.ajax("GET", url, {
+                    target: "#accionesEstacion",
+                    swap: "outerHTML",
+                    select: "#accionesEstacion",
+                });
             });
         });
 

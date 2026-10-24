@@ -39,6 +39,7 @@ from .models import (
     TrapProjectAccess,
     corte_para_captura,
     crear_catalogo_inicial,
+    sugerencias_aplicar_al_corte,
 )
 
 
@@ -515,6 +516,9 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         context["sin_corte"] = station.detections.filter(corte__isnull=True).count()
         context["form_corte"] = CorteForm(station=station)
         context["fuentes_choices"] = FUENTES_FECHA
+        # T1: sugerencia "Aplicar al corte" cuando 2+ registros de un mismo
+        # corte comparten una fuente puesta a mano y queda algo por aplicar
+        context["sugerencias_corte"] = sugerencias_aplicar_al_corte(station)
 
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
