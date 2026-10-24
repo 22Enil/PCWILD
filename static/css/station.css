@@ -95,9 +95,26 @@
 
 /* F2.5 Pieza B.5 — selección de registros */
 
-.det-card.seleccionada {
-    outline: 3px solid var(--primary-color);
-    outline-offset: -3px;
+/* La seleccion NO usa el borde: ese espacio es del color de la etiqueta.
+   Indicador = punto tipo radio junto al boton de pantalla completa. */
+.det-card .seleccion-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2px solid var(--border-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: transparent;
+    font-size: 0.7rem;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.det-card.seleccionada .seleccion-dot {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: #fff;
 }
 
 /* F2.5 Pieza C — lupa (zoom-lens, puerto de projectCWL) */
