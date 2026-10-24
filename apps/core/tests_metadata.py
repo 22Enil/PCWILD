@@ -228,3 +228,106 @@ class ExiftoolRealTests(BaseConMiembro):
         self.assertIsNotNone(metadata.file_create_date)
         # Sin DateTimeOriginal ni CreateDate no se inventa captured_at
         self.assertIsNone(detection.captured_at)
+
+
+# --- Pieza 3: selector de fuente de fecha en el card -------------------------
+
+from .models import Detection
+
+
+class SelectorFuenteFechaTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="SelectorFecha", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def crear_con_metadatos(self):
+        detection = Detection.objects.create(station=self.station)
+        RecordMetadata.objects.create(
+            detection=detection,
+            date_time_original=timezone.make_aware(datetime(2024, 3, 5, 14, 30)),
+            create_date=timezone.make_aware(datetime(2024, 3, 6, 9, 0)),
+        )
+        detection.captured_at = detection.metadata.fecha_de_fuente("DateTimeOriginal")
+        detection.captured_at_source = "DateTimeOriginal"
+        detection.save()
+        return detection
+
+    def test_tarjeta_muestra_fecha_y_solo_fuentes_disponibles(self):
+        self.crear_con_metadatos()
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "05 Mar 2024 14:30")
+        self.assertContains(response, "Original EXIF")
+        self.assertContains(response, "Creación EXIF")
+        # Los campos NULL del archivo no se ofrecen en el selector
+        self.assertNotContains(response, "Modif. archivo")
+        self.assertNotContains(response, "Creación archivo")
+
+    def test_cambiar_fuente_recalcula_captured_at(self):
+        detection = self.crear_con_metadatos()
+        url = reverse(
+            "core:cambiar-fuente-fecha",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": detection.pk,
+            },
+        )
+        response = self.client.post(url, {"fuente": "CreateDate"}, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        detection.refresh_from_db()
+        self.assertEqual(detection.captured_at_source, "CreateDate")
+        self.assertEqual(
+            detection.captured_at, detection.metadata.fecha_de_fuente("CreateDate")
+        )
+        # La respuesta es la tarjeta re-renderizada con la nueva fuente marcada
+        self.assertContains(response, "06 Mar 2024 09:00")
+
+    def test_fuente_inexistente_en_el_archivo_da_400(self):
+        detection = self.crear_con_metadatos()
+        antes = detection.captured_at
+        url = reverse(
+            "core:cambiar-fuente-fecha",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": detection.pk,
+            },
+        )
+        response = self.client.post(url, {"fuente": "FileModifyDate"})
+        self.assertEqual(response.status_code, 400)
+        detection.refresh_from_db()
+        self.assertEqual(detection.captured_at, antes)
+
+    def test_cambiar_fuente_de_registro_ajeno_da_404(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoFecha")
+        station_ajena = Station.objects.create(
+            project=ajeno, name="E1", latitude=1, longitude=1
+        )
+        detection = Detection.objects.create(station=station_ajena)
+        RecordMetadata.objects.create(
+            detection=detection,
+            create_date=timezone.make_aware(datetime(2024, 3, 6, 9, 0)),
+        )
+        url = reverse(
+            "core:cambiar-fuente-fecha",
+            kwargs={
+                "pk": ajeno.pk, "station_pk": station_ajena.pk,
+                "detection_id": detection.pk,
+            },
+        )
+        response = self.client.post(url, {"fuente": "CreateDate"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_registro_pendiente_muestra_sin_fecha(self):
+        Detection.objects.create(station=self.station)
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "Sin fecha")
+        # Sin metadatos no hay selector y la galería sigue viva
+        self.assertEqual(response.status_code, 200)

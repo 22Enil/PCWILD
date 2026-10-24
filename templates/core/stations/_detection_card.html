@@ -28,6 +28,51 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                 </p>
                 <span class="seleccion-dot" aria-hidden="true"><i class="bi bi-check"></i></span>
             </div>
+            {% with meta=detection.meta %}
+            <div class="d-flex align-items-center gap-1 mb-1 selector-fecha">
+                {% if detection.captured_at %}
+                    <i class="bi bi-calendar-event text-soft flex-shrink-0" aria-hidden="true"></i>
+                    <span class="small text-truncate" style="flex: 1 1 auto;"
+                          title="{{ detection.captured_at|date:'c' }} · fuente: {{ detection.get_captured_at_source_display|default:'—' }}">
+                        {{ detection.captured_at|date:"d M Y H:i" }}
+                    </span>
+                {% else %}
+                    <i class="bi bi-calendar-x text-soft flex-shrink-0" aria-hidden="true"></i>
+                    <span class="small text-soft text-truncate" style="flex: 1 1 auto;">
+                        Sin fecha{% if meta and meta.estado == "pendiente" %} (pendiente){% endif %}
+                    </span>
+                {% endif %}
+                {% if meta and meta.selector_fuentes %}
+                    {% if meta.selector_fuentes|length > 1 %}
+                    <div class="dropdown ms-auto flex-shrink-0">
+                        <button type="button" class="badge rounded-pill text-bg-secondary border dropdown-toggle"
+                                style="font-size: 0.68em;" data-bs-toggle="dropdown"
+                                aria-expanded="false" title="Cambiar la fuente de la fecha">
+                            {{ detection.get_captured_at_source_display|default:"Fuente" }}
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                            {% for opcion in meta.selector_fuentes %}
+                            <li>
+                                <button type="button" class="dropdown-item small d-flex justify-content-between align-items-center"
+                                        hx-post="{% url 'core:cambiar-fuente-fecha' trap_project.pk station.pk detection.pk %}"
+                                        hx-vals='{"fuente": "{{ opcion.valor }}"}'
+                                        hx-target="#det-{{ detection.pk }}" hx-swap="outerHTML">
+                                    <span>{{ opcion.texto }}</span>
+                                    {% if opcion.activa %}<i class="bi bi-check2 text-success" aria-hidden="true"></i>{% endif %}
+                                </button>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                    {% elif detection.captured_at %}
+                    <span class="badge rounded-pill text-bg-secondary border ms-auto flex-shrink-0"
+                          style="font-size: 0.68em;" title="Única fuente de fecha del archivo">
+                        {{ detection.get_captured_at_source_display }}
+                    </span>
+                    {% endif %}
+                {% endif %}
+            </div>
+            {% endwith %}
             <div class="d-flex justify-content-between align-items-center gap-1">
                 <span class="badge detection-badge text-truncate {% if detection.is_validated %}bg-success{% else %}bg-secondary{% endif %}"
                       {% if detection.label.color %}style="background: {{ detection.label.color }}"{% endif %}

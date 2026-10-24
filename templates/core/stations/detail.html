@@ -423,6 +423,10 @@
         }
 
         document.body.addEventListener("click", function (ev) {
+            // Selector de fuente de fecha (T1): sus clics cambian la fuente,
+            // no seleccionan la tarjeta ni ciclan la etiqueta.
+            if (ev.target.closest(".selector-fecha")) return;
+
             // 0) Botón pantalla completa → abrir el modal en ese registro
             const btnModal = ev.target.closest(".btn-abrir-modal");
             if (btnModal) {

@@ -645,6 +645,17 @@ class RecordMetadata(models.Model):
             if getattr(self, columna) is not None
         ]
 
+    @property
+    def selector_fuentes(self):
+        """Opciones del selector del card (T1): solo fuentes presentes,
+        con la activa marcada. El selector nunca ofrece campos NULL."""
+        textos = dict(FUENTES_FECHA)
+        activa = self.detection.captured_at_source
+        return [
+            {"valor": etiqueta, "texto": textos[etiqueta], "activa": etiqueta == activa}
+            for etiqueta in self.fuentes_disponibles
+        ]
+
     def fecha_de_fuente(self, etiqueta):
         """Valor de la fuente indicada (etiqueta exiftool) o None."""
         columna = NOMBRES_COLUMNAS_FECHA.get(etiqueta)

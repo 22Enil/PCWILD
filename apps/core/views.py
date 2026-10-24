@@ -632,6 +632,46 @@ def assign_detection_label(request, pk, station_pk, detection_id):
 
 @project_member_required()
 @require_POST
+def cambiar_fuente_fecha(request, pk, station_pk, detection_id):
+    """Cambia la fuente de la fecha de captura de un registro (T1).
+
+    Solo acepta fuentes presentes en los metadatos del archivo (el
+    selector no ofrece campos NULL); captured_at se recalcula desde la
+    columna elegida y la tarjeta se re-renderiza desde la base.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+
+    metadata = detection.meta
+    if metadata is None:
+        return HttpResponse("Sin metadatos para este registro", status=404)
+
+    fuente = request.POST.get("fuente", "")
+    valor = metadata.fecha_de_fuente(fuente)
+    if valor is None:
+        return HttpResponse("Esa fuente de fecha no existe en este archivo", status=400)
+
+    detection.captured_at = valor
+    detection.captured_at_source = fuente
+    detection.save()
+
+    if request.headers.get("HX-Request"):
+        return render(
+            request,
+            "core/stations/_detection_card.html",
+            {
+                "detection": detection,
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+            },
+        )
+
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
 def bulk_assign_label(request, pk, station_pk):
     """Asigna una etiqueta a varios registros a la vez (selección múltiple).
 
