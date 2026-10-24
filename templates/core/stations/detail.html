@@ -66,12 +66,18 @@
             </div>
         </div>
 
-        <!-- Panel de cortes (T1): ventanas de fechas que agrupan registros -->
-        {% include "core/stations/_cortes_panel.html" with form=form_corte %}
-
         <div class="row g-4">
             <!-- Columna principal: barra + galería -->
             <div class="col">
+
+                <!-- Acciones de la estación (T1): el botón a la derecha queda
+                     visualmente arriba de "Subir registros" de la barra inferior -->
+                <div class="d-flex justify-content-end gap-2 mb-2" id="accionesEstacion">
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                            data-bs-toggle="modal" data-bs-target="#modalCortes">
+                        <i class="bi bi-scissors"></i> Corte
+                    </button>
+                </div>
 
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -256,6 +262,27 @@
                 {% else %}
                     <p class="mb-0 text-soft">Ya agregaste todas las especies del catálogo global.</p>
                 {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal de cortes (T1): el cuerpo vive en _cortes_panel.html y las
+     acciones HTMX re-renderizan solo ese cuerpo con el modal abierto -->
+<div class="modal fade" id="modalCortes" tabindex="-1" aria-labelledby="tituloModalCortes" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tituloModalCortes">
+                    <i class="bi bi-scissors"></i> Cortes
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                {% include "core/stations/_cortes_panel.html" with form=form_corte %}
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>

@@ -539,7 +539,7 @@ class CortesTests(BaseConMiembro):
         self.assertContains(response, "no puede ser anterior", status_code=200)
         self.assertEqual(self.station.cortes.count(), 0)
 
-    def test_panel_en_la_pagina_muestra_cortes_y_sin_corte(self):
+    def test_boton_y_modal_de_cortes_en_la_pagina(self):
         self.registro(2024, 3, 6, 10)
         self.registro(2024, 4, 1, 8)
         Corte.objects.create(
@@ -548,10 +548,17 @@ class CortesTests(BaseConMiembro):
         )
         reasignar_cortes(self.station)
         response = self.client.get(self.url_detalle)
-        self.assertContains(response, "Cortes")
+        # Botón "Corte" (derecha, arriba de Subir registros) que abre el modal
+        self.assertContains(response, "bi-scissors")
+        self.assertContains(response, "Corte")
+        self.assertContains(response, 'id="modalCortes"')
+        self.assertContains(response, 'id="cortesCuerpo"')
+        # El contenido vive dentro del modal: lista, contador y trigger
         self.assertContains(response, "Marzo")
         self.assertContains(response, "1 sin corte")
         self.assertContains(response, "cortes:changed")
+        # El panel fijo anterior desapareció
+        self.assertNotContains(response, 'id="cortesPanel"')
 
     def test_crear_corte_en_estacion_ajena_da_404(self):
         ajeno = self.crear_proyecto_ajeno("AjenoCortes")
