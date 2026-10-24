@@ -509,6 +509,27 @@ class Label(models.Model):
         )
 
 
+# Fuentes de fecha EXIF capturadas por exiftool (T1). El orden es la
+# prioridad con la que se elige captured_at al subir: DateTimeOriginal
+# primero si existe (imágenes), CreateDate por defecto (decisión 2026-10-24).
+FUENTES_FECHA = [
+    ("DateTimeOriginal", "Original EXIF"),
+    ("CreateDate", "Creación EXIF"),
+    ("ModifyDate", "Modificación EXIF"),
+    ("FileModifyDate", "Modif. archivo"),
+    ("FileCreateDate", "Creación archivo"),
+]
+
+NOMBRES_COLUMNAS_FECHA = {
+    # etiqueta exiftool -> columna en RecordMetadata
+    "DateTimeOriginal": "date_time_original",
+    "CreateDate": "create_date",
+    "ModifyDate": "modify_date",
+    "FileModifyDate": "file_modify_date",
+    "FileCreateDate": "file_create_date",
+}
+
+
 class Detection(models.Model):
     station = models.ForeignKey(
         Station, on_delete=models.CASCADE, related_name="detections"
@@ -550,11 +571,84 @@ class Detection(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     original_filename = models.CharField(max_length=255, blank=True)
 
+    # T1: fecha de captura elegida + origen trazable. El valor vive en la
+    # columna de RecordMetadata indicada por captured_at_source; cambiar la
+    # fuente recalcula captured_at sin tocar los EXIF originales.
+    captured_at = models.DateTimeField(
+        null=True, blank=True, db_index=True, help_text="Fecha de captura elegida"
+    )
+    captured_at_source = models.CharField(
+        max_length=20,
+        choices=FUENTES_FECHA,
+        null=True,
+        blank=True,
+        help_text="Campo EXIF del que proviene captured_at",
+    )
+
     class Meta:
-        indexes = [models.Index(fields=["station", "-created_at"])]
+        indexes = [
+            models.Index(fields=["station", "-created_at"]),
+            models.Index(fields=["station", "captured_at"]),
+        ]
 
     def __str__(self):
         return f"{self.label or self.label_ia or 'Sin etiqueta'} ({self.station.name})"
+
+    @property
+    def meta(self):
+        """Metadatos 1:1 o None si el registro aún no tiene fila."""
+        try:
+            return self.metadata
+        except RecordMetadata.DoesNotExist:
+            return None
+
+
+class RecordMetadata(models.Model):
+    """Fechas EXIF de un registro (T1), tal como las reporta exiftool.
+
+    Columnas nulificables: NULL significa "el archivo no trae ese campo"
+    (nunca se guarda "NA"); el selector de fuente solo ofrece campos
+    existentes. Si la extracción en la subida falla, la fila queda en
+    estado "pendiente" para que el trabajador (T2) la complete.
+    """
+
+    ESTADO_CHOICES = [
+        ("pendiente", "Pendiente de extracción"),
+        ("extraido", "Extraído"),
+    ]
+
+    detection = models.OneToOneField(
+        Detection, on_delete=models.CASCADE, related_name="metadata"
+    )
+    date_time_original = models.DateTimeField(null=True, blank=True)
+    create_date = models.DateTimeField(null=True, blank=True)
+    modify_date = models.DateTimeField(null=True, blank=True)
+    file_modify_date = models.DateTimeField(null=True, blank=True)
+    file_create_date = models.DateTimeField(null=True, blank=True)
+    estado = models.CharField(
+        max_length=10, choices=ESTADO_CHOICES, default="pendiente"
+    )
+
+    class Meta:
+        verbose_name = "Metadatos de registro"
+        verbose_name_plural = "Metadatos de registros"
+
+    def __str__(self):
+        return f"Metadatos de registro {self.detection_id}"
+
+    @property
+    def fuentes_disponibles(self):
+        """Etiquetas exiftool con valor presente, en orden de prioridad."""
+        return [
+            etiqueta
+            for etiqueta, columna in NOMBRES_COLUMNAS_FECHA.items()
+            if getattr(self, columna) is not None
+        ]
+
+    def fecha_de_fuente(self, etiqueta):
+        """Valor de la fuente indicada (etiqueta exiftool) o None."""
+        columna = NOMBRES_COLUMNAS_FECHA.get(etiqueta)
+        return getattr(self, columna) if columna else None
 
 
 class ClassroomSession(models.Model):
