@@ -573,6 +573,17 @@
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
 
+        // --- Cambio de fuente en un card (T1): la tarjeta se re-renderiza
+        // sola; la barra de acciones puede ganar/perder la sugerencia
+        // "Aplicar al corte", así que se refresca al instante.
+        document.body.addEventListener("fuente:changed", function () {
+            htmx.ajax("GET", location.pathname, {
+                target: "#accionesEstacion",
+                swap: "outerHTML",
+                select: "#accionesEstacion",
+            });
+        });
+
         // --- Cortes (T1): al cambiar cortes (alta/edición/baja/fuente
         // masiva) la asignación por rango cambió en el servidor; se
         // re-renderizan desde la misma URL la galería, la barra de

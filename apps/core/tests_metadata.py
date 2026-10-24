@@ -304,6 +304,8 @@ class SelectorFuenteFechaTests(BaseConMiembro):
         )
         response = self.client.post(url, {"fuente": "CreateDate"}, headers={"HX-Request": "true"})
         self.assertEqual(response.status_code, 200)
+        # La barra de acciones se entera al instante (sugerencia corte)
+        self.assertEqual(response["HX-Trigger"], "fuente:changed")
         detection.refresh_from_db()
         self.assertEqual(detection.captured_at_source, "CreateDate")
         self.assertEqual(

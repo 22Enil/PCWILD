@@ -686,7 +686,7 @@ def cambiar_fuente_fecha(request, pk, station_pk, detection_id):
     detection.save()
 
     if request.headers.get("HX-Request"):
-        return render(
+        response = render(
             request,
             "core/stations/_detection_card.html",
             {
@@ -696,6 +696,10 @@ def cambiar_fuente_fecha(request, pk, station_pk, detection_id):
                 "project": getattr(request, "project", None),
             },
         )
+        # La barra de acciones puede ganar/perder la sugerencia
+        # "Aplicar al corte" con este cambio de fuente
+        response["HX-Trigger"] = "fuente:changed"
+        return response
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
