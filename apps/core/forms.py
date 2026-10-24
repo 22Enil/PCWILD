@@ -307,3 +307,56 @@ class CorteForm(PasoWizardForm):
                 "La fecha de fin no puede ser anterior a la de inicio."
             )
         return limpio
+
+
+class OffsetCorteForm(forms.Form):
+    """Offset del reloj de un corte (T1 Pieza 5) como par de referencia.
+
+    "La cámara decía X / la hora real era Y" → offset = Y − X. Soporta
+    correcciones de años (p. ej. 2024→2026). Ambas vacías = quitar offset;
+    solo una = error.
+    """
+
+    camara_decia = forms.DateTimeField(
+        label="La cámara decía",
+        required=False,
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
+    )
+    hora_real = forms.DateTimeField(
+        label="La hora real era",
+        required=False,
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
+    )
+
+    def clean(self):
+        limpio = super().clean()
+        camara = limpio.get("camara_decia")
+        real = limpio.get("hora_real")
+        if bool(camara) != bool(real):
+            raise forms.ValidationError(
+                "Indica ambas fechas (cámara y real) o ninguna para quitar el offset."
+            )
+        return limpio
+
+    @property
+    def offset_calculado(self):
+        """timedelta a guardar, o None si no vino par (se interpreta como 0)."""
+        camara = self.cleaned_data.get("camara_decia")
+        real = self.cleaned_data.get("hora_real")
+        if camara and real:
+            return real - camara
+        return None
+
+
+class FuenteCorteForm(forms.Form):
+    """Fuente de fecha aplicada a todos los registros de un corte (masiva)."""
+
+    fuente = forms.ChoiceField(label="Fuente de fecha", choices=())
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .models import FUENTES_FECHA
+
+        self.fields["fuente"].choices = FUENTES_FECHA

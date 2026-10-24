@@ -1,6 +1,6 @@
 import os
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from django.contrib import messages
 from django.core.files import File
@@ -469,7 +469,11 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         estado = self.request.GET.get("estado", "todos")
         if estado not in ("todos", "pendientes", "validados"):
             estado = "todos"
-        detections = station.detections.order_by("-created_at")
+        # "-pk" desempata created_at idénticos (tanda subida en el mismo
+        # milisegundo): sin él, la paginación no es determinista.
+        detections = station.detections.select_related(
+            "label", "corte", "metadata"
+        ).order_by("-created_at", "-pk")
         if estado == "pendientes":
             detections = detections.filter(is_validated=False)
         elif estado == "validados":
@@ -500,6 +504,7 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         ).order_by("fecha_inicio")
         context["sin_corte"] = station.detections.filter(corte__isnull=True).count()
         context["form_corte"] = CorteForm(station=station)
+        context["fuentes_choices"] = FUENTES_FECHA
 
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
@@ -723,7 +728,9 @@ def bulk_assign_label(request, pk, station_pk):
     if request.headers.get("HX-Request"):
         page = request.POST.get("page") or "1"
         estado = request.POST.get("estado", "todos")
-        queryset = station.detections.order_by("-created_at")
+        queryset = station.detections.select_related(
+            "label", "corte", "metadata"
+        ).order_by("-created_at", "-pk")
         if estado == "pendientes":
             queryset = queryset.filter(is_validated=False)
         elif estado == "validados":
@@ -745,11 +752,14 @@ def bulk_assign_label(request, pk, station_pk):
 
 # --- T1 Pieza 4: cortes de la estación (auto-asignación por rango) ----------
 
-from .forms import CorteForm  # noqa: E402
-from .models import Corte, reasignar_cortes  # noqa: E402
+from .forms import CorteForm, FuenteCorteForm, OffsetCorteForm  # noqa: E402
+from .models import Corte, FUENTES_FECHA, reasignar_cortes  # noqa: E402
 
 
-def _render_cortes(request, station, form=None, editando_pk=None, errores=None):
+def _render_cortes(
+    request, station, form=None, editando_pk=None,
+    form_offset=None, form_fuente=None, accion_mensaje=None,
+):
     return render(
         request,
         "core/stations/_cortes_panel.html",
@@ -762,8 +772,11 @@ def _render_cortes(request, station, form=None, editando_pk=None, errores=None):
             ).order_by("fecha_inicio"),
             "sin_corte": station.detections.filter(corte__isnull=True).count(),
             "form": form or CorteForm(station=station),
+            "fuentes_choices": FUENTES_FECHA,
             "editando_pk": editando_pk,
-            "errores": errores,
+            "form_offset": form_offset,
+            "form_fuente": form_fuente,
+            "accion_mensaje": accion_mensaje,
         },
     )
 
@@ -848,6 +861,89 @@ def corte_delete(request, pk, station_pk, corte_pk):
 
 
 @project_member_required()
+@require_POST
+def corte_offset(request, pk, station_pk, corte_pk):
+    """Fija (o limpia con ambas vacías) el offset de reloj de un corte.
+
+    El offset se captura como par de referencia "la cámara decía X / la
+    hora real era Y"; soporta correcciones de años (p. ej. 2024→2026).
+    No destructivo: fecha_efectiva se calcula al vuelo, los EXIF intactos.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+    corte = get_object_or_404(Corte, pk=corte_pk, station=station)
+    form = OffsetCorteForm(data=request.POST)
+
+    if form.is_valid():
+        calculado = form.offset_calculado
+        corte.offset = calculado if calculado is not None else timedelta(0)
+        corte.save()
+        if request.headers.get("HX-Request"):
+            response = _render_cortes(request, station)
+            response["HX-Trigger"] = "cortes:changed"
+            return response
+        messages.success(request, "Offset del corte actualizado.")
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    if request.headers.get("HX-Request"):
+        return _render_cortes(request, station, form_offset=form, editando_pk=corte.pk)
+
+    for errores_valor in form.errors.values():
+        for error in errores_valor:
+            messages.error(request, error)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
+def corte_fuente(request, pk, station_pk, corte_pk):
+    """Aplica una fuente de fecha a todos los registros del corte (masiva).
+
+    Solo cambia los registros cuyo archivo tenga ese campo presente. La
+    nueva fecha puede mover registros entre cortes: se reasigna por rango.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+    corte = get_object_or_404(Corte, pk=corte_pk, station=station)
+    form = FuenteCorteForm(data=request.POST)
+
+    if form.is_valid():
+        fuente = form.cleaned_data["fuente"]
+        total = corte.registros.count()
+        actualizados = []
+        for deteccion in corte.registros.select_related("metadata").iterator():
+            metadata = deteccion.meta
+            if metadata is None:
+                continue
+            valor = metadata.fecha_de_fuente(fuente)
+            if valor is None:
+                continue
+            deteccion.captured_at = valor
+            deteccion.captured_at_source = fuente
+            actualizados.append(deteccion)
+        Detection.objects.bulk_update(
+            actualizados, ["captured_at", "captured_at_source"]
+        )
+        reasignar_cortes(station)
+        mensaje = (
+            f"{fuente} aplicada a {len(actualizados)} de {total} "
+            "registro(s) del corte."
+        )
+        if request.headers.get("HX-Request"):
+            response = _render_cortes(request, station, accion_mensaje=mensaje)
+            response["HX-Trigger"] = "cortes:changed"
+            return response
+        messages.success(request, mensaje)
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    if request.headers.get("HX-Request"):
+        return _render_cortes(request, station, form_fuente=form, editando_pk=corte.pk)
+
+    for errores_valor in form.errors.values():
+        for error in errores_valor:
+            messages.error(request, error)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
 def station_records_json(request, pk, station_pk):
     """Página de registros en JSON para el modal de pantalla completa (F2.5 D).
 
@@ -856,7 +952,7 @@ def station_records_json(request, pk, station_pk):
     """
     station = _estacion_con_acceso(request, pk, station_pk)
     estado = request.GET.get("estado", "todos")
-    queryset = station.detections.order_by("-created_at")
+    queryset = station.detections.order_by("-created_at", "-pk")
     if estado == "pendientes":
         queryset = queryset.filter(is_validated=False)
     elif estado == "validados":

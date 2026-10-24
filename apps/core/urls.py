@@ -80,6 +80,16 @@ urlpatterns = [
         name="corte-delete",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/cortes/<int:corte_pk>/offset/",
+        views.corte_offset,
+        name="corte-offset",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/cortes/<int:corte_pk>/fuente/",
+        views.corte_fuente,
+        name="corte-fuente",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",

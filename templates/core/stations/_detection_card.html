@@ -33,7 +33,7 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                 {% if detection.captured_at %}
                     <i class="bi bi-calendar-event text-soft flex-shrink-0" aria-hidden="true"></i>
                     <span class="small text-truncate" style="flex: 1 1 auto;"
-                          title="{{ detection.captured_at|date:'c' }} · fuente: {{ detection.get_captured_at_source_display|default:'—' }}">
+                          title="{{ detection.captured_at|date:'c' }} · fuente: {{ detection.get_captured_at_source_display|default:'—' }}{% if detection.corte and detection.corte.offset %} · fecha efectiva: {{ detection.fecha_efectiva|date:'d M Y H:i' }} (offset {{ detection.corte.offset_descripcion }} del corte {{ detection.corte.name }}){% endif %}">
                         {{ detection.captured_at|date:"d M Y H:i" }}
                     </span>
                 {% else %}

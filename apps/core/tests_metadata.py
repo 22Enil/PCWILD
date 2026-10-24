@@ -565,3 +565,153 @@ class CortesTests(BaseConMiembro):
             url, self.datos_corte("X", lima(2024, 1, 1, 0), lima(2024, 1, 31, 23))
         )
         self.assertEqual(response.status_code, 404)
+
+
+# --- Pieza 5: offset de reloj + fuente masiva por corte -----------------------
+
+from datetime import timedelta as td_cls
+
+
+class OffsetYCorteTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConOffset", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.corte = Corte.objects.create(
+            station=self.station, name="Campana 1",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        self.url_offset = reverse(
+            "core:corte-offset",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk, "corte_pk": self.corte.pk},
+        )
+        self.url_fuente = reverse(
+            "core:corte-fuente",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk, "corte_pk": self.corte.pk},
+        )
+
+    def registro(self, anio, mes, dia, hora):
+        deteccion = Detection.objects.create(
+            station=self.station, captured_at=lima(anio, mes, dia, hora, 0)
+        )
+        reasignar_cortes(self.station)
+        return deteccion
+
+    def test_offset_por_par_de_referencia(self):
+        # La cámara decía 2024-03-05 10:00, en realidad eran las 11:30
+        response = self.client.post(self.url_offset, {
+            "camara_decia": "2024-03-05T10:00",
+            "hora_real": "2024-03-05T11:30",
+        }, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(minutes=90))
+
+    def test_offset_soporta_correccion_de_anios(self):
+        response = self.client.post(self.url_offset, {
+            "camara_decia": "2024-03-05T10:00",
+            "hora_real": "2026-03-05T10:00",
+        }, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        self.corte.refresh_from_db()
+        # 2024-03-05 → 2026-03-05: el 29-feb-2024 ya pasó, son 730 días
+        self.assertEqual(self.corte.offset, td_cls(days=730))
+        self.assertIn("730", self.corte.offset_descripcion)
+
+    def test_par_vacio_limpia_el_offset(self):
+        self.corte.offset = td_cls(hours=2)
+        self.corte.save()
+        self.client.post(self.url_offset, {}, headers={"HX-Request": "true"})
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(0))
+
+    def test_par_incompleto_rechazado(self):
+        response = self.client.post(self.url_offset, {
+            "camara_decia": "2024-03-05T10:00",
+        }, headers={"HX-Request": "true"})
+        self.assertContains(response, "Indica ambas fechas", status_code=200)
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(0))
+
+    def test_fecha_efectiva_no_toca_los_exif(self):
+        deteccion = self.registro(2024, 3, 6, 10)
+        deteccion.refresh_from_db()
+        self.assertEqual(deteccion.corte, self.corte)
+        self.client.post(self.url_offset, {
+            "camara_decia": "2024-03-06T10:00",
+            "hora_real": "2026-03-06T10:00",
+        }, headers={"HX-Request": "true"})
+        deteccion.refresh_from_db()
+        # captured_at intacto; la efectiva se calcula al vuelo
+        self.assertEqual(deteccion.captured_at, lima(2024, 3, 6, 10))
+        self.assertEqual(deteccion.fecha_efectiva, lima(2026, 3, 6, 10))
+        # y quitar el offset la restaura
+        self.corte.refresh_from_db()
+        self.corte.offset = td_cls(0)
+        self.corte.save()
+        deteccion.refresh_from_db()
+        self.assertEqual(deteccion.fecha_efectiva, deteccion.captured_at)
+
+    def test_fuente_masiva_aplica_solo_donde_existe_el_campo(self):
+        con_original = Detection.objects.create(station=self.station)
+        RecordMetadata.objects.create(
+            detection=con_original,
+            date_time_original=lima(2024, 3, 6, 10),
+            create_date=lima(2024, 4, 20, 9),
+        )
+        con_original.captured_at = lima(2024, 3, 6, 10)
+        con_original.captured_at_source = "DateTimeOriginal"
+        con_original.save()
+        sin_create = Detection.objects.create(station=self.station)
+        RecordMetadata.objects.create(
+            detection=sin_create,
+            date_time_original=lima(2024, 3, 7, 8),
+        )
+        sin_create.captured_at = lima(2024, 3, 7, 8)
+        sin_create.captured_at_source = "DateTimeOriginal"
+        sin_create.save()
+        reasignar_cortes(self.station)
+        self.assertEqual(self.corte.registros.count(), 2)
+
+        response = self.client.post(
+            self.url_fuente, {"fuente": "CreateDate"}, headers={"HX-Request": "true"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "1 de 2")
+        con_original.refresh_from_db()
+        sin_create.refresh_from_db()
+        # El que tenía CreateDate en abril salió de la ventana de marzo
+        self.assertEqual(con_original.captured_at, lima(2024, 4, 20, 9))
+        self.assertIsNone(con_original.corte)
+        # El otro no cambió: su archivo no trae CreateDate
+        self.assertEqual(sin_create.captured_at, lima(2024, 3, 7, 8))
+        self.assertEqual(sin_create.corte, self.corte)
+
+    def test_fuente_invalida_rechazada(self):
+        response = self.client.post(
+            self.url_fuente, {"fuente": "FechaInventada"}, headers={"HX-Request": "true"}
+        )
+        self.assertContains(response, "no es una de las opciones", status_code=200)
+
+    def test_offset_en_corte_ajeno_da_404(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoOffset")
+        station_ajena = Station.objects.create(
+            project=ajeno, name="E1", latitude=1, longitude=1
+        )
+        corte_ajeno = Corte.objects.create(
+            station=station_ajena, name="X",
+            fecha_inicio=lima(2024, 1, 1, 0), fecha_fin=lima(2024, 1, 31, 23),
+        )
+        url = reverse(
+            "core:corte-offset",
+            kwargs={"pk": ajeno.pk, "station_pk": station_ajena.pk, "corte_pk": corte_ajeno.pk},
+        )
+        response = self.client.post(url, {
+            "camara_decia": "2024-01-01T00:00", "hora_real": "2024-01-01T01:00",
+        })
+        self.assertEqual(response.status_code, 404)
