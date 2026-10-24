@@ -254,18 +254,20 @@
      dejar paso al sidebar propio del modo pantalla completa. -->
 <div id="modalPantalla" class="modal-pantalla d-none" aria-hidden="true">
     <div class="modal-fondo" id="modalFondo"></div>
-    <button class="modal-cerrar" id="modalCerrar" type="button" aria-label="Cerrar">&times;</button>
-    <button class="modal-nav modal-prev" id="modalPrev" type="button" aria-label="Anterior">
-        <i class="bi bi-chevron-left"></i>
-    </button>
-    <img id="modalImagen" class="modal-imagen" alt="Registro">
-    <button class="modal-nav modal-next" id="modalNext" type="button" aria-label="Siguiente">
-        <i class="bi bi-chevron-right"></i>
-    </button>
-    <div class="modal-pie">
-        <div id="modalArchivo" class="small mb-1"></div>
-        <span id="modalBadge" class="badge detection-badge bg-secondary" data-label-id="none"></span>
-        <div id="modalContador" class="small mt-1" style="color: rgba(255,255,255,0.75)"></div>
+    <div class="modal-area" id="modalArea">
+        <button class="modal-cerrar" id="modalCerrar" type="button" aria-label="Cerrar">&times;</button>
+        <button class="modal-nav modal-prev" id="modalPrev" type="button" aria-label="Anterior">
+            <i class="bi bi-chevron-left"></i>
+        </button>
+        <img id="modalImagen" class="modal-imagen" alt="Registro">
+        <button class="modal-nav modal-next" id="modalNext" type="button" aria-label="Siguiente">
+            <i class="bi bi-chevron-right"></i>
+        </button>
+        <div class="modal-pie">
+            <div id="modalArchivo" class="small mb-1"></div>
+            <span id="modalBadge" class="badge detection-badge bg-secondary" data-label-id="none"></span>
+            <div id="modalContador" class="small mt-1" style="color: rgba(255,255,255,0.75)"></div>
+        </div>
     </div>
 </div>
 
@@ -559,12 +561,14 @@
         }
 
         function ajustarAnchoModal() {
-            // El fondo queda PEGADO al sidebar del modal: el recorte es
-            // exactamente el ancho real del panel (230 o 58 colapsado).
+            // El fondo cubre TODO el viewport (nada de la página asoma);
+            // lo que se recorta es el ÁREA de contenido, pegada al Panel
+            // y animándose a su mismo ritmo.
             const panel = document.getElementById("sidebarModal");
             const ancho = window.innerWidth;
             const recorte = panel ? panel.offsetWidth : 244;
-            modal.style.right = Math.min(recorte, Math.max(ancho - 120, 0)) + "px";
+            document.getElementById("modalArea").style.right =
+                Math.min(recorte, Math.max(ancho - 120, 0)) + "px";
         }
 
         async function abrirModal(detectionId) {
