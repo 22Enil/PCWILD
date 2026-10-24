@@ -530,10 +530,15 @@
 
         function ajustarAnchoModal() {
             // El fondo se recorta para dejar el sidebar accesible (como
-            // el modalSidebarSpace de projectCWL)
+            // el modalSidebarSpace de projectCWL): el recorte es la
+            // distancia del borde izquierdo del sidebar al borde derecho
+            // de la ventana, más un aire.
             const sidebar = document.getElementById("sidebarEtiquetas");
-            const reserva = sidebar ? sidebar.getBoundingClientRect().right + 14 : 14;
-            modal.style.right = Math.max(14, window.innerWidth - reserva) + "px";
+            const ancho = window.innerWidth;
+            const recorte = sidebar
+                ? ancho - sidebar.getBoundingClientRect().left + 14
+                : 14;
+            modal.style.right = Math.min(Math.max(recorte, 14), ancho - 120) + "px";
         }
 
         async function abrirModal(detectionId) {

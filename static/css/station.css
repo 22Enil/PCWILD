@@ -2,6 +2,7 @@
    adaptado a las variables de tema del proyecto). */
 
 .sidebar-etiquetas {
+    z-index: 1600;   /* visible y usable con el modal de pantalla completa */
     width: 210px;
     padding: 12px;
     border: 1px solid var(--border-color);
@@ -196,8 +197,10 @@
 .modal-pantalla .modal-imagen {
     position: relative;
     z-index: 2;
-    max-height: 78vh;
-    max-width: 92%;
+    height: 76vh;
+    width: min(90%, 1100px);
+    object-fit: contain;   /* marco constante: la foto se ajusta dentro */
+    background: rgba(0, 0, 0, 0.35);
     border-radius: 10px;
     box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
 }
