@@ -9,6 +9,7 @@ from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.core.paginator import Paginator
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
@@ -460,13 +461,35 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         station = context["station"]
+
+        # F2.5 E: filtro por estado (fuente de verdad: el servidor)
+        estado = self.request.GET.get("estado", "todos")
+        if estado not in ("todos", "pendientes", "validados"):
+            estado = "todos"
         detections = station.detections.order_by("-created_at")
+        if estado == "pendientes":
+            detections = detections.filter(is_validated=False)
+        elif estado == "validados":
+            detections = detections.filter(is_validated=True)
+        context["estado"] = estado
+
+        # F2.5 E: progreso (contra el total de la estación, no del filtro)
+        total = station.detections.count()
+        context["total_estacion"] = total
+        context["validados_estacion"] = station.detections.filter(
+            is_validated=True
+        ).count()
 
         paginator = Paginator(detections, 12)
         context["detections"] = paginator.get_page(self.request.GET.get("page"))
         context["trap_project"] = station.project
-        # F2.5 C.5: tira de navegación entre estaciones del proyecto
-        context["stations"] = station.project.stations.all().order_by("id")
+        # F2.5 C.5: tira con mini-indicador de avance por estación
+        context["stations"] = (
+            station.project.stations.annotate(
+                total=Count("detections"),
+                validados=Count("detections", filter=Q(detections__is_validated=True)),
+            ).order_by("id")
+        )
 
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
@@ -544,6 +567,7 @@ def add_project_label(request, pk, station_pk):
             common_name=global_label.common_name,
             scientific_name=global_label.scientific_name,
             global_label=global_label,
+            color=global_label.color,
         )
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
@@ -637,7 +661,13 @@ def bulk_assign_label(request, pk, station_pk):
 
     if request.headers.get("HX-Request"):
         page = request.POST.get("page") or "1"
-        paginator = Paginator(station.detections.order_by("-created_at"), 12)
+        estado = request.POST.get("estado", "todos")
+        queryset = station.detections.order_by("-created_at")
+        if estado == "pendientes":
+            queryset = queryset.filter(is_validated=False)
+        elif estado == "validados":
+            queryset = queryset.filter(is_validated=True)
+        paginator = Paginator(queryset, 12)
         return render(
             request,
             "core/stations/_gallery_grid.html",
@@ -660,7 +690,13 @@ def station_records_json(request, pk, station_pk):
     el modal lee de aquí y nunca inventa estado.
     """
     station = _estacion_con_acceso(request, pk, station_pk)
-    paginator = Paginator(station.detections.order_by("-created_at"), 12)
+    estado = request.GET.get("estado", "todos")
+    queryset = station.detections.order_by("-created_at")
+    if estado == "pendientes":
+        queryset = queryset.filter(is_validated=False)
+    elif estado == "validados":
+        queryset = queryset.filter(is_validated=True)
+    paginator = Paginator(queryset, 12)
     page = paginator.get_page(request.GET.get("page") or "1")
 
     registros = [

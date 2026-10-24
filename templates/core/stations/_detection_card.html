@@ -9,7 +9,8 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
 <div class="col-6 col-md-4 col-lg-3" id="det-{{ detection.pk }}">
     <div class="card h-100 shadow-sm det-card" data-detection-id="{{ detection.pk }}"
          data-url="{% url 'core:assign-label' trap_project.pk station.pk detection.pk %}"
-         title="Clic: asignar etiqueta activa · Clic en la etiqueta: ciclar">
+         title="Clic: seleccionar · Clic en la etiqueta: ciclar · ⛶ pantalla completa"
+         {% if detection.label.color %}style="border: 2px solid {{ detection.label.color }}"{% endif %}>
         {% if detection.image %}
             <div class="image-container">
                 <img src="{{ detection.image.url }}" class="card-img-top zoom-target"
@@ -25,6 +26,7 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
             </p>
             <div class="d-flex justify-content-between align-items-center gap-1">
                 <span class="badge detection-badge text-truncate {% if detection.is_validated %}bg-success{% else %}bg-secondary{% endif %}"
+                      {% if detection.label.color %}style="background: {{ detection.label.color }}"{% endif %}
                       data-label-id="{{ detection.label.id|default:'none' }}">
                     {% if detection.label %}
                         {{ detection.label.display_common_name }}{% if detection.is_validated %} ✓{% endif %}

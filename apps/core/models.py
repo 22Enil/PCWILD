@@ -429,6 +429,9 @@ class Camera(models.Model):
 class GlobalLabel(models.Model):
     common_name = models.CharField(max_length=100)
     scientific_name = models.CharField(max_length=150, blank=True, null=True)
+    # Color HEX por defecto (p. ej. Vacio azul); se copia al agregarse a un
+    # proyecto. Los vehiculos se etiquetan como Persona (decision de Enil).
+    color = models.CharField(max_length=7, blank=True, default="")
     # Excepciones (Vacío, Persona): se copian a todo proyecto nuevo y no
     # aparecen en el selector de especies. Nota de diseño: los vehículos se
     # etiquetan como Persona (decisión de Enil, 2026-10-21).
@@ -459,6 +462,7 @@ def crear_catalogo_inicial(trap_project):
                 common_name=global_label.common_name,
                 scientific_name=global_label.scientific_name,
                 global_label=global_label,
+                color=global_label.color,
             )
     return grupo
 
@@ -476,6 +480,8 @@ class LabelGroup(models.Model):
 class Label(models.Model):
     common_name = models.CharField(max_length=100)
     scientific_name = models.CharField(max_length=150, blank=True, null=True)
+    # Color HEX con el que se pinta la tarjeta del registro (F2.5 E)
+    color = models.CharField(max_length=7, blank=True, default="")
     group = models.ForeignKey(
         LabelGroup, on_delete=models.CASCADE, related_name="labels"
     )

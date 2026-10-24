@@ -57,6 +57,9 @@
                             <img src="{% if s.station_image %}{{ s.station_image.url }}{% else %}{% static 'imgs/default_station.jpg' %}{% endif %}"
                                  alt="{{ s.name }}" loading="lazy">
                             <span class="text-truncate d-block" title="{{ s.name }}">{{ s.name }}</span>
+                            <small class="d-block {% if s.total > 0 and s.validados == s.total %}text-success fw-bold{% else %}text-soft{% endif %}">
+                                {{ s.validados }}/{{ s.total }}
+                            </small>
                         </a>
                     {% endfor %}
                 </div>
@@ -73,7 +76,15 @@
                             <i class="bi bi-images"></i>
                             Registros <span class="text-soft">({{ detections.paginator.count }})</span>
                         </h2>
+                        <span class="small text-soft">
+                            {{ validados_estacion }} de {{ total_estacion }} validados
+                        </span>
                         <span id="contadorSeleccion" class="badge text-bg-primary d-none"></span>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar por estado">
+                            <a href="?estado=todos" class="btn btn-outline-secondary {% if estado == 'todos' %}active{% endif %}">Todos</a>
+                            <a href="?estado=pendientes" class="btn btn-outline-secondary {% if estado == 'pendientes' %}active{% endif %}">Pendientes</a>
+                            <a href="?estado=validados" class="btn btn-outline-secondary {% if estado == 'validados' %}active{% endif %}">Validados</a>
+                        </div>
                     </div>
                     <div class="d-flex gap-2 align-items-center">
                         <div class="form-check mb-0 d-none" id="checkPaginaWrapper">
@@ -438,6 +449,7 @@
                             label_id: labelId,
                             detection_ids: [...seleccion].join(","),
                             page: page,
+                            estado: estadoActual,
                         },
                     });
                 } else {
@@ -525,6 +537,8 @@
         const baseEtiquetar = "{% url 'core:assign-label' trap_project.pk station.pk 0 %}".replace("/0/etiquetar/", "/__ID__/etiquetar/");
         const urlEtiquetar = (id) => baseEtiquetar.replace("__ID__", id);
 
+        const estadoActual = new URLSearchParams(location.search).get("estado") || "todos";
+
         const modal = document.getElementById("modalPantalla");
         let modalAbierto = false;
         const paginasCacheModal = new Map();
@@ -533,9 +547,10 @@
 
         async function cargarPaginaModal(numero) {
             if (paginasCacheModal.has(numero)) return paginasCacheModal.get(numero);
-            const respuesta = await fetch(urlRegistrosJson + "?page=" + numero, {
-                credentials: "same-origin",
-            });
+            const respuesta = await fetch(
+                urlRegistrosJson + "?page=" + numero + "&estado=" + estadoActual,
+                { credentials: "same-origin" }
+            );
             const datos = await respuesta.json();
             paginasCacheModal.set(numero, datos);
             return datos;

@@ -906,3 +906,92 @@ class RegistrosJsonTests(BaseConMiembro):
         self.client.force_login(intruso)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 404)
+
+
+class EstadosYColoresTests(BaseConMiembro):
+    """F2.5 Pieza E: colores por etiqueta, progreso y filtro por estado."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import Detection, Label, crear_catalogo_inicial
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConEstados", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(self.trap)
+        grupo = self.trap.label_groups.first()
+        self.vacio = Label.objects.get(group=grupo, common_name="Vacío")
+        self.estacion = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.d_pendiente = Detection.objects.create(
+            station=self.estacion, original_filename="pend.jpg"
+        )
+        self.d_validada = Detection.objects.create(
+            station=self.estacion, original_filename="ok.jpg"
+        )
+        self.d_validada.label = self.vacio
+        self.d_validada.is_validated = True
+        self.d_validada.save()
+        self.url = reverse(
+            "core:station-detail",
+            kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
+        )
+
+    def test_colores_semillados(self):
+        from .models import GlobalLabel, Label
+        self.assertEqual(
+            GlobalLabel.objects.get(common_name="Vacío").color, "#0d6efd"
+        )
+        # La etiqueta de excepción copió el color al proyecto
+        self.assertEqual(self.vacio.color, "#0d6efd")
+        self.assertNotEqual(
+            Label.objects.get(group__project=self.trap, common_name="Persona").color, ""
+        )
+
+    def test_tarjeta_pinta_color_de_su_etiqueta(self):
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            self.d_validada.image = imagen_png("ok.jpg")
+            self.d_validada.save()
+            response = self.client.get(self.url)
+        self.assertContains(response, "border: 2px solid #0d6efd")
+        self.assertContains(response, "background: #0d6efd")
+
+    def test_progreso_en_barra(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, "1 de 2 validados")
+
+    def test_indicador_por_estacion_en_tira(self):
+        response = self.client.get(self.url)
+        self.assertContains(response, "1/2")
+
+    def test_filtro_pendientes(self):
+        response = self.client.get(self.url + "?estado=pendientes")
+        self.assertContains(response, "pend.jpg")
+        self.assertNotContains(response, "ok.jpg")
+
+    def test_filtro_validados(self):
+        response = self.client.get(self.url + "?estado=validados")
+        self.assertContains(response, "ok.jpg")
+        self.assertNotContains(response, "pend.jpg")
+
+    def test_lote_respeta_filtro_al_re_renderizar(self):
+        url_lote = reverse(
+            "core:bulk-assign-label",
+            kwargs={"pk": self.trap.pk, "station_pk": self.estacion.pk},
+        )
+        response = self.client.post(
+            url_lote,
+            {
+                "label_id": self.vacio.pk,
+                "detection_ids": str(self.d_pendiente.pk),
+                "page": "1",
+                "estado": "pendientes",
+            },
+            headers={"HX-Request": "true"},
+        )
+        # La rejilla re-renderizada ya no contiene el registro recién validado
+        self.assertNotContains(response, "pend.jpg")
+        self.d_pendiente.refresh_from_db()
+        self.assertTrue(self.d_pendiente.is_validated)
