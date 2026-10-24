@@ -12,6 +12,7 @@ from django.core.paginator import Paginator
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views import View
 from django.views.generic import DetailView, ListView, TemplateView
 from django.views.decorators.http import require_POST
@@ -36,6 +37,7 @@ from .models import (
     Station,
     TrapProject,
     TrapProjectAccess,
+    corte_para_captura,
     crear_catalogo_inicial,
 )
 
@@ -492,6 +494,13 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
             ).order_by("id")
         )
 
+        # T1: panel de cortes (ventanas que agrupan registros por rango)
+        context["cortes"] = station.cortes.annotate(
+            n_registros=Count("registros")
+        ).order_by("fecha_inicio")
+        context["sin_corte"] = station.detections.filter(corte__isnull=True).count()
+        context["form_corte"] = CorteForm(station=station)
+
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
         trap = station.project
@@ -653,6 +662,8 @@ def cambiar_fuente_fecha(request, pk, station_pk, detection_id):
 
     detection.captured_at = valor
     detection.captured_at_source = fuente
+    # La nueva fecha puede mover el registro a otro corte (o sacarlo)
+    detection.corte = corte_para_captura(station, detection.captured_at)
     detection.save()
 
     if request.headers.get("HX-Request"):
@@ -729,6 +740,110 @@ def bulk_assign_label(request, pk, station_pk):
             },
         )
 
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+# --- T1 Pieza 4: cortes de la estación (auto-asignación por rango) ----------
+
+from .forms import CorteForm  # noqa: E402
+from .models import Corte, reasignar_cortes  # noqa: E402
+
+
+def _render_cortes(request, station, form=None, editando_pk=None, errores=None):
+    return render(
+        request,
+        "core/stations/_cortes_panel.html",
+        {
+            "station": station,
+            "trap_project": station.project,
+            "project": getattr(request, "project", None),
+            "cortes": station.cortes.annotate(
+                n_registros=Count("registros")
+            ).order_by("fecha_inicio"),
+            "sin_corte": station.detections.filter(corte__isnull=True).count(),
+            "form": form or CorteForm(station=station),
+            "editando_pk": editando_pk,
+            "errores": errores,
+        },
+    )
+
+
+@project_member_required()
+@require_POST
+def corte_create(request, pk, station_pk):
+    """Alta de corte (HTMX): la ventana captura registros por rango."""
+    station = _estacion_con_acceso(request, pk, station_pk)
+    form = CorteForm(station=station, data=request.POST)
+
+    if form.is_valid():
+        # DateTimeField del form ya entregó fechas conscientes (USE_TZ)
+        Corte.objects.create(
+            station=station,
+            name=form.cleaned_data["nombre"],
+            fecha_inicio=form.cleaned_data["fecha_inicio"],
+            fecha_fin=form.cleaned_data["fecha_fin"],
+        )
+        reasignar_cortes(station)
+        if request.headers.get("HX-Request"):
+            response = _render_cortes(request, station)
+            response["HX-Trigger"] = "cortes:changed"
+            return response
+        messages.success(request, "Corte agregado.")
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    if request.headers.get("HX-Request"):
+        return _render_cortes(request, station, form=form)
+
+    for errores_valor in form.errors.values():
+        for error in errores_valor:
+            messages.error(request, error)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
+def corte_edit(request, pk, station_pk, corte_pk):
+    """Edición de corte (HTMX): cambia nombre/rango y reasigna registros."""
+    station = _estacion_con_acceso(request, pk, station_pk)
+    corte = get_object_or_404(Corte, pk=corte_pk, station=station)
+    form = CorteForm(station=station, instancia=corte, data=request.POST)
+
+    if form.is_valid():
+        corte.name = form.cleaned_data["nombre"]
+        corte.fecha_inicio = form.cleaned_data["fecha_inicio"]
+        corte.fecha_fin = form.cleaned_data["fecha_fin"]
+        corte.save()
+        reasignar_cortes(station)
+        if request.headers.get("HX-Request"):
+            response = _render_cortes(request, station)
+            response["HX-Trigger"] = "cortes:changed"
+            return response
+        messages.success(request, "Corte actualizado.")
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    if request.headers.get("HX-Request"):
+        return _render_cortes(request, station, form=form, editando_pk=corte.pk)
+
+    for errores_valor in form.errors.values():
+        for error in errores_valor:
+            messages.error(request, error)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
+def corte_delete(request, pk, station_pk, corte_pk):
+    """Baja de corte (HTMX): sus registros quedan "sin corte", no se borran."""
+    station = _estacion_con_acceso(request, pk, station_pk)
+    corte = get_object_or_404(Corte, pk=corte_pk, station=station)
+    corte.delete()  # los registros quedan sin corte (SET_NULL)
+
+    if request.headers.get("HX-Request"):
+        response = _render_cortes(request, station)
+        response["HX-Trigger"] = "cortes:changed"
+        return response
+
+    messages.success(request, f'Corte "{corte.name}" eliminado.')
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
 

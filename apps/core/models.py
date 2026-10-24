@@ -10,6 +10,7 @@ import os
 import re
 import unicodedata
 import uuid
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator, RegexValidator
@@ -584,6 +585,12 @@ class Detection(models.Model):
         blank=True,
         help_text="Campo EXIF del que proviene captured_at",
     )
+    # T1: corte cuya ventana contiene captured_at (auto-asignación por
+    # rango; NULL = fuera de todo corte, el registro sigue visible).
+    corte = models.ForeignKey(
+        "Corte", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="registros",
+    )
 
     class Meta:
         indexes = [
@@ -601,6 +608,102 @@ class Detection(models.Model):
             return self.metadata
         except RecordMetadata.DoesNotExist:
             return None
+
+    @property
+    def fecha_efectiva(self):
+        """captured_at + offset del reloj del corte (T1).
+
+        Calculada al vuelo: los EXIF quedan intactos y la corrección es
+        reversible (quitar el offset del corte la restaura).
+        """
+        if self.captured_at is None:
+            return None
+        if self.corte is not None and self.corte.offset:
+            return self.captured_at + self.corte.offset
+        return self.captured_at
+
+
+class Corte(models.Model):
+    """Corte (tanda) de una estación: ventana de fechas + offset de reloj.
+
+    Los registros se auto-asignan al corte cuya ventana contiene su
+    captured_at (reasignar_cortes); los de fuera quedan "sin corte" y
+    siguen visibles. El offset corrige el reloj de la cámara de forma no
+    destructiva (ver Detection.fecha_efectiva).
+    """
+
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="cortes"
+    )
+    name = models.CharField(max_length=100)
+    fecha_inicio = models.DateTimeField()
+    fecha_fin = models.DateTimeField()
+    offset = models.DurationField(
+        default=timedelta(0), blank=True,
+        help_text="Corrección del reloj de la cámara (hora real − hora de la cámara)",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["fecha_inicio"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["station", "name"], name="unique_corte_per_station"
+            )
+        ]
+        indexes = [models.Index(fields=["station", "fecha_inicio"])]
+
+    def __str__(self):
+        return f"{self.name} ({self.station.name})"
+
+    @property
+    def offset_descripcion(self):
+        """Offset legible, p. ej. '+730 días 03:00' o '—' si es cero."""
+        if not self.offset:
+            return ""
+        total = int(self.offset.total_seconds())
+        signo = "+" if total >= 0 else "−"
+        total = abs(total)
+        dias, resto = divmod(total, 86400)
+        horas, minutos = divmod(resto // 60, 60)
+        partes = []
+        if dias:
+            partes.append(f"{dias} día{'s' if dias != 1 else ''}")
+        if horas or minutos or not dias:
+            partes.append(f"{horas:02d}:{minutos:02d}")
+        return f"{signo}{' '.join(partes)}"
+
+
+def corte_para_captura(station, captured_at):
+    """Corte de la estación cuya ventana contiene captured_at, o None.
+
+    Si dos ventanas se solapan, gana la de inicio más reciente (la más
+    específica). Ambos extremos son inclusivos.
+    """
+    if captured_at is None:
+        return None
+    for corte in station.cortes.order_by("-fecha_inicio"):
+        if corte.fecha_inicio <= captured_at <= corte.fecha_fin:
+            return corte
+    return None
+
+
+def reasignar_cortes(station):
+    """Auto-asignación por rango para TODOS los registros de la estación.
+
+    Se llama al crear/editar/borrar un corte o al cambiar la fecha de
+    captura de registros (incluye dejarlos todos "sin corte" si la
+    estación ya no tiene cortes). Devuelve cuántos registros cambiaron.
+    """
+    actualizados = []
+    for deteccion in station.detections.exclude(captured_at__isnull=True).iterator():
+        objetivo = corte_para_captura(station, deteccion.captured_at)
+        nuevo_id = objetivo.pk if objetivo else None
+        if (deteccion.corte_id or None) != nuevo_id:
+            deteccion.corte_id = nuevo_id
+            actualizados.append(deteccion)
+    Detection.objects.bulk_update(actualizados, ["corte"])
+    return len(actualizados)
 
 
 class RecordMetadata(models.Model):

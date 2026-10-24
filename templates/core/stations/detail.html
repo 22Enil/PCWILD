@@ -66,6 +66,9 @@
             </div>
         </div>
 
+        <!-- Panel de cortes (T1): ventanas de fechas que agrupan registros -->
+        {% include "core/stations/_cortes_panel.html" with form=form_corte %}
+
         <div class="row g-4">
             <!-- Columna principal: barra + galería -->
             <div class="col">
@@ -530,6 +533,17 @@
 
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
+
+        // --- Cortes (T1): al cambiar cortes (alta/edición/baja) la
+        // asignación por rango cambió en el servidor; la galería se
+        // re-renderiza desde la misma URL (selección solo el wrapper).
+        document.body.addEventListener("cortes:changed", function () {
+            htmx.ajax("GET", location.pathname + location.search, {
+                target: "#galeriaRegistros",
+                swap: "outerHTML",
+                select: "#galeriaRegistros",
+            });
+        });
 
         // --- Pantalla completa (Pieza D). Fuente de verdad: el modal lee
         // del endpoint registros.json (mismo queryset/paginador que la

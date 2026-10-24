@@ -1,0 +1,169 @@
+{% load static tz %}
+{% comment %}
+Parcial HTMX del panel de cortes (T1 Pieza 4). El wrapper cortesPanel
+vive DENTRO del parcial (lección del ancla). Cada alta/edición/baja
+reasigna los registros por rango en el servidor y dispara
+"cortes:changed", que la página usa para refrescar la galería.
+{% endcomment %}
+
+<div class="card shadow-sm mb-4" id="cortesPanel">
+    <div class="card-body py-3">
+        <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+            <h2 class="h6 mb-0">
+                <i class="bi bi-scissors"></i> Cortes
+                <span class="text-soft small">({{ cortes|length }})</span>
+            </h2>
+            <div class="d-flex gap-2">
+                <span class="small text-soft" id="cortesSinAsignar" style="align-self: center;">
+                    {{ sin_corte }} sin corte
+                </span>
+                <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse"
+                        data-bs-target="#formCorteNuevo" aria-expanded="false" aria-controls="formCorteNuevo"
+                        title="Nuevo corte">
+                    <i class="bi bi-plus-lg"></i> Nuevo corte
+                </button>
+            </div>
+        </div>
+
+        <p class="small text-soft mb-0 mt-2">
+            Cada registro pertenece al corte cuya ventana contiene su fecha de captura;
+            los de fuera quedan <em>sin corte</em> y siguen visibles en la galería.
+        </p>
+
+        <!-- Formulario de alta (colapsable) -->
+        <div class="collapse mt-3" id="formCorteNuevo">
+            <form hx-post="{% url 'core:corte-create' trap_project.pk station.pk %}"
+                  hx-target="#cortesPanel" hx-swap="outerHTML"
+                  class="row g-2 align-items-end border rounded p-3 bg-body-tertiary">
+                {% csrf_token %}
+                <div class="col-md-4">
+                    <label class="form-label small mb-1" for="id_corte_nombre">Nombre</label>
+                    <input type="text" class="form-control form-control-sm" id="id_corte_nombre"
+                           name="nombre" maxlength="100" required
+                           value="{{ form.nombre.value|default:'' }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="id_corte_inicio">Inicio</label>
+                    <input type="datetime-local" class="form-control form-control-sm" id="id_corte_inicio"
+                           name="fecha_inicio" required value="{{ form.fecha_inicio.value|default:'' }}">
+                </div>
+                <div class="col-6 col-md-3">
+                    <label class="form-label small mb-1" for="id_corte_fin">Fin</label>
+                    <input type="datetime-local" class="form-control form-control-sm" id="id_corte_fin"
+                           name="fecha_fin" required value="{{ form.fecha_fin.value|default:'' }}">
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button type="submit" class="btn btn-sm btn-primary">Guardar</button>
+                </div>
+                {% if form.errors %}
+                <div class="col-12 text-danger small">
+                    {% for campo, lista in form.errors.items %}
+                        {% for error in lista %}<div>{{ error }}</div>{% endfor %}
+                    {% endfor %}
+                </div>
+                {% endif %}
+            </form>
+        </div>
+
+        {% if cortes %}
+        <div class="table-responsive mt-3">
+            <table class="table table-sm align-middle mb-0">
+                <thead>
+                    <tr class="small text-soft">
+                        <th scope="col">Corte</th>
+                        <th scope="col">Ventana</th>
+                        <th scope="col" class="text-center">Registros</th>
+                        <th scope="col" class="text-end">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for corte in cortes %}
+                    <tr>
+                        <td class="fw-semibold">
+                            {{ corte.name }}
+                            {% if corte.offset %}
+                            <span class="badge rounded-pill text-bg-warning ms-1"
+                                  title="Offset del reloj aplicado a este corte">
+                                {{ corte.offset_descripcion }}
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td class="small">
+                            {{ corte.fecha_inicio|date:"d M Y H:i" }}
+                            &rarr; {{ corte.fecha_fin|date:"d M Y H:i" }}
+                        </td>
+                        <td class="text-center">
+                            <span class="badge text-bg-secondary">{{ corte.n_registros }}</span>
+                        </td>
+                        <td class="text-end">
+                            <div class="btn-group btn-group-sm" role="group">
+                                <button type="button" class="btn btn-outline-secondary"
+                                        data-bs-toggle="collapse"
+                                        data-bs-target="#formCorte-{{ corte.pk }}"
+                                        title="Editar ventana">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button type="button" class="btn btn-outline-danger"
+                                        hx-post="{% url 'core:corte-delete' trap_project.pk station.pk corte.pk %}"
+                                        hx-target="#cortesPanel" hx-swap="outerHTML"
+                                        hx-confirm="¿Eliminar el corte «{{ corte.name }}»? Sus registros NO se borran: quedan sin corte.">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr class="collapse" id="formCorte-{{ corte.pk }}">
+                        <td colspan="4" class="bg-body-tertiary">
+                            <form hx-post="{% url 'core:corte-edit' trap_project.pk station.pk corte.pk %}"
+                                  hx-target="#cortesPanel" hx-swap="outerHTML"
+                                  class="row g-2 align-items-end">
+                                {% csrf_token %}
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-1" for="ed_nombre_{{ corte.pk }}">Nombre</label>
+                                    <input type="text" class="form-control form-control-sm" id="ed_nombre_{{ corte.pk }}"
+                                           name="nombre" maxlength="100" required
+                                           value="{% if editando_pk == corte.pk %}{{ form.nombre.value|default:corte.name }}{% else %}{{ corte.name }}{% endif %}">
+                                </div>
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label small mb-1" for="ed_inicio_{{ corte.pk }}">Inicio</label>
+                                    <input type="datetime-local" class="form-control form-control-sm" id="ed_inicio_{{ corte.pk }}"
+                                           name="fecha_inicio" required
+                                           value="{% if editando_pk == corte.pk %}{{ form.fecha_inicio.value|default:'' }}{% else %}{{ corte.fecha_inicio|localtime|date:'Y-m-d\TH:i' }}{% endif %}">
+                                </div>
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label small mb-1" for="ed_fin_{{ corte.pk }}">Fin</label>
+                                    <input type="datetime-local" class="form-control form-control-sm" id="ed_fin_{{ corte.pk }}"
+                                           name="fecha_fin" required
+                                           value="{% if editando_pk == corte.pk %}{{ form.fecha_fin.value|default:'' }}{% else %}{{ corte.fecha_fin|localtime|date:'Y-m-d\TH:i' }}{% endif %}">
+                                </div>
+                                <div class="col-md-2 d-grid">
+                                    <button type="submit" class="btn btn-sm btn-primary">Guardar</button>
+                                </div>
+                                {% if editando_pk == corte.pk and form.errors %}
+                                <div class="col-12 text-danger small">
+                                    {% for campo, lista in form.errors.items %}
+                                        {% for error in lista %}<div>{{ error }}</div>{% endfor %}
+                                    {% endfor %}
+                                </div>
+                                {% endif %}
+                                <div class="col-12">
+                                    <span class="small text-soft">
+                                        <i class="bi bi-info-circle"></i>
+                                        Cambiar la ventana reasigna los registros por rango.
+                                        ¿Reloj corrido? Divide el corte: recorta este y crea otro para el resto.
+                                    </span>
+                                </div>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-soft small mt-3 mb-0">
+            Esta estación aún no tiene cortes definidos.
+        </p>
+        {% endif %}
+    </div>
+</div>

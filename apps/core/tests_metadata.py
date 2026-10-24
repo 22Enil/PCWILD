@@ -353,3 +353,215 @@ class SelectorFuenteFechaTests(BaseConMiembro):
         self.assertContains(response, "Sin fecha")
         # Sin metadatos no hay selector y la galería sigue viva
         self.assertEqual(response.status_code, 200)
+
+
+# --- Pieza 4: cortes y auto-asignación por rango ------------------------------
+
+from datetime import datetime as dt_cls
+
+from .models import Corte, reasignar_cortes
+
+
+def lima(*args):
+    return timezone.make_aware(dt_cls(*args))
+
+
+class CortesTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConCortes", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+        self.url_crear = reverse(
+            "core:corte-create", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def registro(self, anio, mes, dia, hora):
+        return Detection.objects.create(
+            station=self.station, captured_at=lima(anio, mes, dia, hora, 0)
+        )
+
+    def datos_corte(self, nombre, inicio, fin):
+        return {
+            "nombre": nombre,
+            "fecha_inicio": inicio.strftime("%Y-%m-%dT%H:%M"),
+            "fecha_fin": fin.strftime("%Y-%m-%dT%H:%M"),
+        }
+
+    def test_crear_corte_captura_registros_del_rango(self):
+        dentro = self.registro(2024, 3, 6, 10)
+        fuera = self.registro(2024, 4, 1, 8)
+        response = self.client.post(
+            self.url_crear,
+            self.datos_corte("Marzo", lima(2024, 3, 1, 0), lima(2024, 3, 31, 23)),
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 200)
+        dentro.refresh_from_db(); fuera.refresh_from_db()
+        self.assertEqual(dentro.corte.name, "Marzo")
+        self.assertIsNone(fuera.corte)
+
+    def test_limites_de_la_ventana_son_inclusivos(self):
+        inicio_exacto = self.registro(2024, 3, 1, 0)
+        fin_exacto = self.registro(2024, 3, 31, 23)
+        Corte.objects.create(
+            station=self.station, name="Marzo",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        reasignar_cortes(self.station)
+        inicio_exacto.refresh_from_db(); fin_exacto.refresh_from_db()
+        self.assertIsNotNone(inicio_exacto.corte)
+        self.assertIsNotNone(fin_exacto.corte)
+
+    def test_editar_ventana_reasigna(self):
+        registro = self.registro(2024, 3, 6, 10)
+        corte = Corte.objects.create(
+            station=self.station, name="Marzo",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        reasignar_cortes(self.station)
+        url = reverse(
+            "core:corte-edit",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk, "corte_pk": corte.pk},
+        )
+        response = self.client.post(
+            url,
+            self.datos_corte("Marzo corto", lima(2024, 3, 1, 0), lima(2024, 3, 5, 0)),
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 200)
+        registro.refresh_from_db()
+        self.assertIsNone(registro.corte)  # el 6 de marzo ya quedó fuera
+
+    def test_borrar_corte_deja_registros_visibles_sin_corte(self):
+        registro = self.registro(2024, 3, 6, 10)
+        corte = Corte.objects.create(
+            station=self.station, name="Marzo",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        reasignar_cortes(self.station)
+        url = reverse(
+            "core:corte-delete",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk, "corte_pk": corte.pk},
+        )
+        response = self.client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        registro.refresh_from_db()
+        self.assertIsNone(registro.corte)
+        self.assertEqual(self.station.detections.count(), 1)  # no se borró
+
+    def test_cambiar_fuente_de_fecha_reasigna_el_registro(self):
+        registro = Detection.objects.create(station=self.station)
+        RecordMetadata.objects.create(
+            detection=registro,
+            date_time_original=lima(2024, 3, 6, 10),
+            file_create_date=lima(2026, 10, 1, 12),
+        )
+        registro.captured_at = registro.metadata.fecha_de_fuente("DateTimeOriginal")
+        registro.captured_at_source = "DateTimeOriginal"
+        registro.save()
+        corte = Corte.objects.create(
+            station=self.station, name="Marzo",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        reasignar_cortes(self.station)
+        url = reverse(
+            "core:cambiar-fuente-fecha",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": registro.pk,
+            },
+        )
+        # FileCreateDate (2026) está fuera de la ventana de marzo
+        self.client.post(url, {"fuente": "FileCreateDate"}, headers={"HX-Request": "true"})
+        registro.refresh_from_db()
+        self.assertIsNone(registro.corte)
+        # ...y volver a DateTimeOriginal lo regresa al corte
+        self.client.post(url, {"fuente": "DateTimeOriginal"}, headers={"HX-Request": "true"})
+        registro.refresh_from_db()
+        self.assertEqual(registro.corte, corte)
+
+    def test_solapamiento_gana_la_ventana_mas_especifica(self):
+        registro = self.registro(2024, 3, 6, 10)
+        Corte.objects.create(
+            station=self.station, name="Marzo amplio",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        Corte.objects.create(
+            station=self.station, name="Semana 2",
+            fecha_inicio=lima(2024, 3, 4, 0), fecha_fin=lima(2024, 3, 10, 0),
+        )
+        reasignar_cortes(self.station)
+        registro.refresh_from_db()
+        self.assertEqual(registro.corte.name, "Semana 2")
+
+    def test_cortes_no_capturan_registros_de_otra_estacion(self):
+        otra = Station.objects.create(
+            project=self.trap, name="E2", latitude=-9.19, longitude=-75.02
+        )
+        ajeno = Detection.objects.create(
+            station=otra, captured_at=lima(2024, 3, 6, 10)
+        )
+        self.client.post(
+            self.url_crear,
+            self.datos_corte("Marzo", lima(2024, 3, 1, 0), lima(2024, 3, 31, 23)),
+            headers={"HX-Request": "true"},
+        )
+        ajeno.refresh_from_db()
+        self.assertIsNone(ajeno.corte)
+
+    def test_nombre_duplicado_rechazado(self):
+        Corte.objects.create(
+            station=self.station, name="Marzo",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        response = self.client.post(
+            self.url_crear,
+            self.datos_corte("marzo", lima(2024, 4, 1, 0), lima(2024, 4, 30, 23)),
+            headers={"HX-Request": "true"},
+        )
+        self.assertContains(response, "Ya existe un corte", status_code=200)
+        self.assertEqual(self.station.cortes.count(), 1)
+
+    def test_fin_anterior_a_inicio_rechazado(self):
+        response = self.client.post(
+            self.url_crear,
+            self.datos_corte("Raro", lima(2024, 4, 30, 23), lima(2024, 4, 1, 0)),
+            headers={"HX-Request": "true"},
+        )
+        self.assertContains(response, "no puede ser anterior", status_code=200)
+        self.assertEqual(self.station.cortes.count(), 0)
+
+    def test_panel_en_la_pagina_muestra_cortes_y_sin_corte(self):
+        self.registro(2024, 3, 6, 10)
+        self.registro(2024, 4, 1, 8)
+        Corte.objects.create(
+            station=self.station, name="Marzo",
+            fecha_inicio=lima(2024, 3, 1, 0), fecha_fin=lima(2024, 3, 31, 23),
+        )
+        reasignar_cortes(self.station)
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "Cortes")
+        self.assertContains(response, "Marzo")
+        self.assertContains(response, "1 sin corte")
+        self.assertContains(response, "cortes:changed")
+
+    def test_crear_corte_en_estacion_ajena_da_404(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoCortes")
+        station_ajena = Station.objects.create(
+            project=ajeno, name="E1", latitude=1, longitude=1
+        )
+        url = reverse(
+            "core:corte-create", kwargs={"pk": ajeno.pk, "station_pk": station_ajena.pk}
+        )
+        response = self.client.post(
+            url, self.datos_corte("X", lima(2024, 1, 1, 0), lima(2024, 1, 31, 23))
+        )
+        self.assertEqual(response.status_code, 404)

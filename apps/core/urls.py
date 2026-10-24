@@ -65,6 +65,21 @@ urlpatterns = [
         name="station-records-json",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/cortes/crear/",
+        views.corte_create,
+        name="corte-create",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/cortes/<int:corte_pk>/editar/",
+        views.corte_edit,
+        name="corte-edit",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/cortes/<int:corte_pk>/borrar/",
+        views.corte_delete,
+        name="corte-delete",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",

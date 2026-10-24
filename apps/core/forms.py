@@ -244,3 +244,66 @@ def validar_registro_imagen(archivo):
         archivo.seek(0)
 
     return None
+
+
+# --- T1: Cortes de una estación ---------------------------------------------
+
+from django.utils import timezone as dj_timezone  # noqa: E402
+
+from .models import Corte  # noqa: E402
+
+
+class CorteForm(PasoWizardForm):
+    """Crear o editar un corte: ventana de fechas que captura registros.
+
+    Las fechas llegan naive (datetime-local, hora del estudio) y se
+    convierten a conscientes en la vista con la zona del proyecto.
+    """
+
+    step_title = "Corte"
+
+    nombre = forms.CharField(label="Nombre del corte", max_length=100)
+    fecha_inicio = forms.DateTimeField(
+        label="Inicio",
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
+    )
+    fecha_fin = forms.DateTimeField(
+        label="Fin",
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
+    )
+
+    def __init__(self, *args, station=None, instancia=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.station = station
+        self.instancia = instancia
+        if instancia is not None:
+            self.fields["nombre"].initial = instancia.name
+            self.fields["fecha_inicio"].initial = dj_timezone.localtime(
+                instancia.fecha_inicio
+            ).strftime("%Y-%m-%dT%H:%M")
+            self.fields["fecha_fin"].initial = dj_timezone.localtime(
+                instancia.fecha_fin
+            ).strftime("%Y-%m-%dT%H:%M")
+
+    def clean_nombre(self):
+        nombre = self.cleaned_data["nombre"]
+        duplicados = Corte.objects.filter(station=self.station, name__iexact=nombre)
+        if self.instancia is not None:
+            duplicados = duplicados.exclude(pk=self.instancia.pk)
+        if self.station is not None and duplicados.exists():
+            raise forms.ValidationError(
+                "Ya existe un corte con ese nombre en esta estación."
+            )
+        return nombre
+
+    def clean(self):
+        limpio = super().clean()
+        inicio = limpio.get("fecha_inicio")
+        fin = limpio.get("fecha_fin")
+        if inicio and fin and fin < inicio:
+            raise forms.ValidationError(
+                "La fecha de fin no puede ser anterior a la de inicio."
+            )
+        return limpio
