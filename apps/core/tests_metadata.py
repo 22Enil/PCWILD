@@ -91,7 +91,25 @@ from .tests_projects import imagen_png
 
 
 class ParseFechaTests(SimpleTestCase):
-    """El parser: texto exiftool -> datetime consciente, o None si es basura."""
+    """El parser: valor raw de exiftool -> datetime consciente, o None si es basura."""
+
+    def test_exif_naive_se_interpreta_en_hora_del_estudio(self):
+        # Las cámaras escriben EXIF sin zona; la zona es la del estudio
+        # (TIME_ZONE), nunca la de la máquina que corre exiftool.
+        valor = parse_fecha("2024:03:05 14:32:00")
+        self.assertIsNotNone(valor)
+        self.assertIsNotNone(valor.tzinfo)
+        self.assertEqual(
+            (valor.year, valor.month, valor.day, valor.hour, valor.minute),
+            (2024, 3, 5, 14, 32),
+        )
+
+    def test_exif_con_offset_real_conserva_su_zona(self):
+        valor = parse_fecha("2024:03:05 14:32:00-06:00")
+        self.assertIsNotNone(valor)
+        # 14:32 en zona -06:00 son las 20:32 UTC
+        esperado = datetime(2024, 3, 5, 14, 32, tzinfo=dt_timezone.utc) + timedelta(hours=6)
+        self.assertEqual(valor, esperado)
 
     def test_fecha_con_zona_horaria(self):
         valor = parse_fecha("2024-03-05 14:32:00+05:00")
@@ -105,15 +123,19 @@ class ParseFechaTests(SimpleTestCase):
         self.assertIsNotNone(valor.tzinfo)
         self.assertEqual((valor.year, valor.month, valor.day, valor.hour), (2024, 3, 5, 14))
 
+    def test_subsegundos_se_ignoran(self):
+        valor = parse_fecha("2024:03:05 14:32:00.123")
+        self.assertEqual((valor.hour, valor.minute, valor.second), (14, 32, 0))
+
     def test_fecha_cero_exif_devuelve_none(self):
+        self.assertIsNone(parse_fecha("0000:00:00 00:00:00"))
         self.assertIsNone(parse_fecha("0000-00-00 00:00:00"))
 
     def test_texto_basura_o_vacio_devuelve_none(self):
         self.assertIsNone(parse_fecha("NA"))
         self.assertIsNone(parse_fecha(""))
         self.assertIsNone(parse_fecha(None))
-        # Formato EXIF crudo (sin -d) no se guarda como fecha inventada
-        self.assertIsNone(parse_fecha("2024:03:05 10:00:00"))
+        self.assertIsNone(parse_fecha("no es una fecha"))
 
 
 class ExtraccionEnSubidaTests(BaseConMiembro):

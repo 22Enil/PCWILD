@@ -6,6 +6,7 @@ timeout— el registro queda "pendiente" y el trabajador (T2) lo completará:
 la subida nunca se bloquea por los metadatos.
 """
 import json
+import re
 import subprocess
 from datetime import datetime
 
@@ -16,24 +17,33 @@ from .models import FUENTES_FECHA, NOMBRES_COLUMNAS_FECHA, RecordMetadata
 
 TIMEOUT_EXIFTOOL = 15  # segundos por archivo
 
+# Subsegundos finales ("...14:30:00.123") y zona Zulu normalizada a +00:00
+_SUBSEGUNDOS = re.compile(r"\.\d+$")
+
 
 class ExiftoolError(Exception):
     """exiftool falló o devolvió algo inesperado: el registro queda pendiente."""
 
 
 def parse_fecha(texto):
-    """'2024-03-05 14:32:00' (con o sin zona horaria) -> datetime consciente.
+    """Valor de fecha exiftool (raw) -> datetime consciente, o None si es basura.
 
-    Fechas basura ('0000-00-00 00:00:00', 'NA', vacío) devuelven None: la
-    columna queda NULL, nunca un placeholder (decisión 2026-10-24). La hora
-    de cámara se interpreta en la zona del proyecto (settings.TIME_ZONE).
+    Se lee SIN -d: las fechas EXIF de cámara llegan naive ("2024:03:05 14:30:00")
+    y se interpretan en la zona del estudio (settings.TIME_ZONE) — nunca en la
+    zona de la máquina, que exiftool inyectaría con -d %z desplazando la hora.
+    Las que traen offset propio ("...14:30:00-06:00", fechas de archivo) lo
+    conservan. Basura ('0000:00:00', 'NA') devuelve None: columna NULL,
+    nunca un placeholder (decisión 2026-10-24).
     """
     if not texto:
         return None
-    texto = texto.strip()
+    texto = _SUBSEGUNDOS.sub("", texto.strip())
     if not texto or texto.startswith("0000"):
         return None
-    for formato in ("%Y-%m-%d %H:%M:%S%z", "%Y-%m-%d %H:%M:%S"):
+    for formato in (
+        "%Y:%m:%d %H:%M:%S%z", "%Y:%m:%d %H:%M:%S",
+        "%Y-%m-%d %H:%M:%S%z", "%Y-%m-%d %H:%M:%S",
+    ):
         try:
             valor = datetime.strptime(texto, formato)
         except ValueError:
@@ -54,7 +64,6 @@ def extraer_fechas(ruta):
     comando = [
         settings.EXIFTOOL_PATH,
         "-j",
-        "-d", "%Y-%m-%d %H:%M:%S%z",
         *[f"-{etiqueta}" for etiqueta in etiquetas],
         str(ruta),
     ]
