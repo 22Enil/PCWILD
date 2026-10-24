@@ -38,6 +38,14 @@
 --bs-secondary-color: var(--text-secondary);
 --bs-emphasis-color: var(--text-main);
 
+/* Superficies sutiles de Bootstrap (bg-body-tertiary en formularios y
+   celdas): sin este alias quedaban claras en tema oscuro (bug detectado
+   por Enil en el modal de cortes, 2026-10-24). Bootstrap pinta esa clase
+   con la TRIPLETA --bs-tertiary-bg-rgb (no con el hex); cada tema define
+   la suya igual a su --sidebar-bg: claro #f8f9fa (default Bootstrap). */
+--bs-tertiary-bg: var(--sidebar-bg);
+--bs-tertiary-bg-rgb: 248, 249, 250;
+
 --bs-primary: var(--primary-color);
 --bs-body-bg: #ffffff;
 --bs-table-color: #1c1c1c;

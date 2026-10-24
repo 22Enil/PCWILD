@@ -85,6 +85,11 @@ def project_css(request):
     card_color = project.card_color if project and project.card_color else "#ffffff"
     border_color = project.border_color if project and project.border_color else "#e5e5e5"
 
+    # Tripleta RGB del color de card para --bs-tertiary-bg-rgb (HEX validado)
+    card_rgb = "{}, {}, {}".format(
+        int(card_color[1:3], 16), int(card_color[3:5], 16), int(card_color[5:7], 16)
+    )
+
     css = f"""
     :root {{
         --body-bg: {background_color};
@@ -99,6 +104,11 @@ def project_css(request):
 
         --card-bg: {card_color};
         --border-color: {border_color};
+
+        /* Superficie sutil: tripleta RGB del card (lo que bg-body-tertiary
+        de Bootstrap lee; el color ya está validado como HEX desde la F1) */
+        --sidebar-bg: {card_color};
+        --bs-tertiary-bg-rgb: {card_rgb};
 
         --input-bg: {card_color};
         --input-text: {text_color};

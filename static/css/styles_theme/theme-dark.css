@@ -25,6 +25,9 @@
 --bs-body-bg: #242424;
 --bs-table-color: #f5f5f5;
 
+/* Superficie sutil (bg-body-tertiary): tripleta de --sidebar-bg (#242424) */
+--bs-tertiary-bg-rgb: 36, 36, 36;
+
 color-scheme: dark;
 
 }
