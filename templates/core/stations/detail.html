@@ -574,9 +574,13 @@
                 (r) => r.id === Number(detectionId)
             );
             if (indiceModal === -1) indiceModal = 0;
+            // Primero se muestra el Panel (para que su ancho sea real),
+            // después se mide y se recorta el fondo: flechas correctas
+            // desde el primer milisegundo.
+            document.getElementById("sidebarModal").style.display = "flex";
             ajustarAnchoModal();
             modal.classList.remove("d-none");
-            document.getElementById("sidebarModal").style.display = "flex";
+            sidebar.style.visibility = "hidden";  // el Panel lo reemplaza
             modalAbierto = true;
             pintarModal();
         }
@@ -584,6 +588,7 @@
         function cerrarModal() {
             modal.classList.add("d-none");
             document.getElementById("sidebarModal").style.display = "none";
+            sidebar.style.visibility = "";  // el Sidebar de la página vuelve
             modalAbierto = false;
         }
 
