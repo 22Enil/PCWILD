@@ -658,3 +658,29 @@ class VerPrediccionTests(BaseConMiembro):
         )
         response = self.client.get(url_detalle)
         self.assertContains(response, "btn-ver-prediccion")
+
+
+# --- Pieza 8: traducción de las clases del clasificador real ------------------
+
+class SinonimosEspeciesTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Sinonimos", project_type="monitoreo",
+        )
+        from .models import crear_catalogo_inicial
+        crear_catalogo_inicial(self.trap)
+        # catálogo global con las especies del clasificador real
+        from .models import GlobalLabel as GL
+        GL.objects.get_or_create(common_name="Coyote", defaults={"scientific_name": "Canis latrans"})
+        GL.objects.get_or_create(common_name="Perro", defaults={"scientific_name": "Canis lupus familiaris"})
+        GL.objects.get_or_create(common_name="Zorro gris", defaults={"scientific_name": "Urocyon cinereoargenteus"})
+
+    def test_clases_en_ingles_del_modelo_mapean_y_se_agregan(self):
+        for cruda, esperada in [("coyote", "Coyote"), ("dog", "Perro"), ("gray_fox", "Zorro gris")]:
+            etiqueta = etiqueta_desde_sugerencia(self.trap, cruda)
+            self.assertEqual(etiqueta.common_name, esperada, f"falló {cruda}")
+
+    def test_animal_generico_no_mapea(self):
+        self.assertIsNone(etiqueta_desde_sugerencia(self.trap, "animal"))

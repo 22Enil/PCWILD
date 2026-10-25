@@ -716,6 +716,16 @@ SUGERENCIA_SINONIMOS_PERSONA = {
 }
 SUGERENCIA_SINONIMOS_VACIO = {"vacio", "vacío", "empty", "nada"}
 
+# Clases crudas del clasificador de especies (entrenado con nombres en
+# inglés) -> nombre común en el catálogo. El registro guarda la etiqueta
+# CRUDA del modelo (trazable); la traducción vive aquí, en el mapeo.
+SUGERENCIA_SINONIMOS_ESPECIES = {
+    "coyote": "Coyote",
+    "dog": "Perro",
+    "gray_fox": "Zorro gris",
+    "gray fox": "Zorro gris",
+}
+
 
 def _normalizar_sugerencia(texto):
     return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().strip().lower()
@@ -742,7 +752,11 @@ def etiqueta_desde_sugerencia(trap_project, texto):
     if normalizado in SUGERENCIA_SINONIMOS_VACIO:
         return etiquetas.filter(common_name__iexact="Vacío").first()
 
-    # Especie: nombre común o científico, en el proyecto o en el catálogo global
+    # Especie: clase cruda del modelo -> nombre común del catálogo
+    if normalizado in SUGERENCIA_SINONIMOS_ESPECIES:
+        normalizado = _normalizar_sugerencia(SUGERENCIA_SINONIMOS_ESPECIES[normalizado])
+
+    # Nombre común o científico, en el proyecto o en el catálogo global
     for etiqueta in etiquetas:
         candidatos = {etiqueta.common_name, etiqueta.scientific_name or ""}
         if etiqueta.global_label:
@@ -752,7 +766,7 @@ def etiqueta_desde_sugerencia(trap_project, texto):
             return etiqueta
 
     global_label = GlobalLabel.objects.filter(
-        models.Q(common_name__iexact=texto) | models.Q(scientific_name__iexact=texto)
+        models.Q(common_name__iexact=normalizado) | models.Q(scientific_name__iexact=normalizado)
     ).first()
     if global_label is None:
         return None
