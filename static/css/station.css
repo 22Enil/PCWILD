@@ -343,28 +343,16 @@
     justify-content: center;
 }
 
-/* Chip de corte en la tarjeta (T1): solo texto pequeño, temado y
-   clickeable (abre el modal de cortes) — sin ícono ni cápsula, a
-   pedido de Enil. Usa las variables del tema, nunca colores fijos. */
+/* Chip de corte en la tarjeta (T1): texto plano pequeño (sin ícono, ni
+   cápsula, ni clic — a pedido de Enil). Solo informa; el tooltip lleva
+   el detalle del offset. Usa variables del tema, nunca colores fijos. */
 .chip-corte{
     display:block;
     max-width:100%;
     min-width:0;
-    padding:0;
-    border:none;
-    background:none;
     color:var(--text-secondary);
     font-size:0.68rem;
     line-height:1.1;
-    text-align:left;
-    cursor:pointer;
-}
-.chip-corte:hover{
-    color:var(--text-main);
-}
-.chip-corte span{
-    display:block;
-    min-width:0;
     overflow:hidden;
     text-overflow:ellipsis;
     white-space:nowrap;
