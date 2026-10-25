@@ -140,3 +140,179 @@ class ColaNaceConLaSubidaTests(BaseConMiembro):
         response = self.client.post(self.url_subida, {"imagenes": [falso]}, follow=True)
         self.assertContains(response, "Fase 3")
         self.assertEqual(DetectionJob.objects.count(), 0)
+
+
+# --- Pieza 3: endpoints con token del trabajador ------------------------------
+
+import json
+
+from django.test import override_settings
+from django.urls import reverse
+
+
+@override_settings(WORKER_TOKEN="secreto-trabajador")
+class EndpointsTrabajadorTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ColaAPI", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_siguiente = reverse("core:api-trabajador-siguiente")
+        self.url_resultados = reverse("core:api-trabajador-resultados")
+        self.auth = {"HTTP_AUTHORIZATION": "Token secreto-trabajador"}
+
+    def crear_trabajo(self, n=2):
+        """Sube n imágenes (con exiftool simulado fallando) -> crea trabajo."""
+        media_temp = tempfile.mkdtemp()
+        archivos = [imagen_png(f"cam_{i:03d}.jpg") for i in range(n)]
+        with override_settings(MEDIA_ROOT=media_temp):
+            with patch("apps.core.exif.extraer_fechas", side_effect=ExiftoolError("x")):
+                self.client.post(
+                    reverse(
+                        "core:detection-upload",
+                        kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+                    ),
+                    {"imagenes": archivos},
+                    follow=True,
+                )
+        return DetectionJob.objects.get(station=self.station)
+
+    def post_json(self, url, cuerpo, auth=True):
+        return self.client.post(
+            url, json.dumps(cuerpo), content_type="application/json",
+            **({} if not auth else self.auth),
+        )
+
+    def test_sin_token_da_403(self):
+        response = self.client.post(self.url_siguiente)
+        self.assertEqual(response.status_code, 403)
+        response = self.post_json(self.url_resultados, {"job_id": 1}, auth=False)
+        self.assertEqual(response.status_code, 403)
+
+    def test_token_equivalocido_da_403(self):
+        response = self.client.post(
+            self.url_siguiente, HTTP_AUTHORIZATION="Token incorrecto"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_sin_trabajos_devuelve_none(self):
+        response = self.client.post(self.url_siguiente, **self.auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.json()["trabajo"])
+
+    def test_toma_el_mas_viejo_y_marca_procesando(self):
+        trabajo = self.crear_trabajo()
+        response = self.client.post(self.url_siguiente, **self.auth)
+        datos = response.json()
+        self.assertEqual(datos["trabajo"]["id"], trabajo.pk)
+        self.assertEqual(datos["trabajo"]["intentos"], 1)
+        self.assertEqual(len(datos["registros"]), 2)
+        trabajo.refresh_from_db()
+        self.assertEqual(trabajo.estado, "procesando")
+        self.assertIsNotNone(trabajo.started_at)
+        # cada registro trae id y URL de su imagen
+        for registro in datos["registros"]:
+            self.assertIn("url", registro)
+
+    def test_el_claim_reintenta_los_exif_fallidos(self):
+        self.crear_trabajo()
+        with patch(
+            "apps.core.exif.extraer_fechas",
+            return_value={
+                "DateTimeOriginal": timezone.make_aware(
+                    __import__("datetime").datetime(2026, 6, 10, 8, 0)
+                ),
+                "CreateDate": None, "ModifyDate": None,
+                "FileModifyDate": None, "FileCreateDate": None,
+            },
+        ):
+            response = self.client.post(self.url_siguiente, **self.auth)
+        datos = response.json()
+        self.assertEqual(datos["exif_recuperados"], 2)
+        deteccion = self.station.detections.first()
+        deteccion.refresh_from_db()
+        self.assertEqual(deteccion.metadata.estado, "extraido")
+        self.assertEqual(deteccion.captured_at_source, "DateTimeOriginal")
+
+    def test_resultados_crean_predicciones_y_cierran_hecho(self):
+        trabajo = self.crear_trabajo(n=1)
+        self.client.post(self.url_siguiente, **self.auth)
+        deteccion = trabajo.detections.first()
+        response = self.post_json(self.url_resultados, {
+            "job_id": trabajo.pk,
+            "estado": "hecho",
+            "resultados": [{
+                "detection_id": deteccion.pk,
+                "model_name": "especies-v1",
+                "model_version": "125ep",
+                "label": "canis latrans",
+                "confidence": 0.88,
+                "bboxes": [{"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4, "extra": "basura"}],
+            }],
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["predicciones"], 1)
+        prediccion = deteccion.predictions.get()
+        self.assertEqual(prediccion.label, "canis latrans")
+        # el sanitizador dejó solo las claves numéricas de la caja
+        self.assertEqual(prediccion.bboxes, [{"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}])
+        trabajo.refresh_from_db()
+        self.assertEqual(trabajo.estado, "hecho")
+        self.assertIsNotNone(trabajo.finished_at)
+
+    def test_resultado_de_registro_ajeno_da_400(self):
+        trabajo = self.crear_trabajo(n=1)
+        self.client.post(self.url_siguiente, **self.auth)
+        ajeno = Detection.objects.create(station=self.station)  # no está en el trabajo
+        response = self.post_json(self.url_resultados, {
+            "job_id": trabajo.pk,
+            "resultados": [{
+                "detection_id": ajeno.pk,
+                "model_name": "m", "label": "x", "confidence": 0.5,
+            }],
+        })
+        self.assertEqual(response.status_code, 400)
+
+    def test_confianza_fuera_de_rango_da_400_y_no_crea(self):
+        trabajo = self.crear_trabajo(n=1)
+        self.client.post(self.url_siguiente, **self.auth)
+        deteccion = trabajo.detections.first()
+        response = self.post_json(self.url_resultados, {
+            "job_id": trabajo.pk,
+            "resultados": [{
+                "detection_id": deteccion.pk,
+                "model_name": "m", "label": "x", "confidence": 1.5,
+            }],
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Prediction.objects.count(), 0)
+
+    def test_estado_error_guarda_el_mensaje(self):
+        trabajo = self.crear_trabajo(n=1)
+        self.client.post(self.url_siguiente, **self.auth)
+        response = self.post_json(self.url_resultados, {
+            "job_id": trabajo.pk, "estado": "error", "error": "sin memoria",
+            "resultados": [],
+        })
+        self.assertEqual(response.status_code, 200)
+        trabajo.refresh_from_db()
+        self.assertEqual(trabajo.estado, "error")
+        self.assertEqual(trabajo.error, "sin memoria")
+
+    def test_trabajo_cerrado_rechaza_reentrega(self):
+        trabajo = self.crear_trabajo(n=1)
+        self.client.post(self.url_siguiente, **self.auth)
+        deteccion = trabajo.detections.first()
+        cuerpo = {
+            "job_id": trabajo.pk, "resultados": [{
+                "detection_id": deteccion.pk,
+                "model_name": "m", "label": "x", "confidence": 0.5,
+            }],
+        }
+        self.post_json(self.url_resultados, cuerpo)
+        response = self.post_json(self.url_resultados, cuerpo)
+        self.assertEqual(response.status_code, 409)

@@ -102,6 +102,10 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
+# T2: token del trabajador (proceso aparte que consulta la cola por HTTP).
+# Vacío = los endpoints del trabajador quedan cerrados (403 siempre).
+WORKER_TOKEN = config("WORKER_TOKEN", default="")
+
 # T1: exiftool extrae las fechas EXIF al subir cada registro. Si no está
 # disponible, los registros quedan "pendientes" para el trabajador (T2).
 EXIFTOOL_PATH = config("EXIFTOOL_PATH", default="exiftool")

@@ -90,6 +90,16 @@ urlpatterns = [
         name="corte-fuente",
     ),
     path(
+        "api/trabajador/siguiente-trabajo/",
+        views.trabajador_siguiente_trabajo,
+        name="api-trabajador-siguiente",
+    ),
+    path(
+        "api/trabajador/resultados/",
+        views.trabajador_resultados,
+        name="api-trabajador-resultados",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",

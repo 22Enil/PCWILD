@@ -13,7 +13,12 @@ from datetime import datetime
 from django.conf import settings
 from django.utils import timezone
 
-from .models import FUENTES_FECHA, NOMBRES_COLUMNAS_FECHA, RecordMetadata
+from .models import (
+    FUENTES_FECHA,
+    NOMBRES_COLUMNAS_FECHA,
+    RecordMetadata,
+    corte_para_captura,
+)
 
 TIMEOUT_EXIFTOOL = 15  # segundos por archivo
 
@@ -118,5 +123,38 @@ def registrar_metadatos(detection):
             detection.captured_at_source = etiqueta
             detection.save()
             break
+
+    return metadata
+
+
+def reintentar_metadatos(detection):
+    """Segunda oportunidad de extracción EXIF para un registro (T2).
+
+    Se llama cuando el trabajador toma un trabajo: si la extracción de
+    la subida falló (fila pendiente o ausente), se reintenta aquí —
+    milisegundos en el servidor, el trabajador no se entera. Elige
+    captured_at SOLO si aún es NULL: jamás pisa una fuente que el
+    usuario eligió a mano. Devuelve la fila (sigue pendiente si falla).
+    """
+    try:
+        fechas = extraer_fechas(detection.image.path)
+    except ExiftoolError:
+        return detection.meta
+
+    campos = {NOMBRES_COLUMNAS_FECHA[etiqueta]: valor for etiqueta, valor in fechas.items()}
+    metadata, _ = RecordMetadata.objects.update_or_create(
+        detection=detection, defaults={**campos, "estado": "extraido"}
+    )
+
+    if detection.captured_at is None:
+        for etiqueta in ("DateTimeOriginal", "CreateDate"):
+            valor = metadata.fecha_de_fuente(etiqueta)
+            if valor is not None:
+                detection.captured_at = valor
+                detection.captured_at_source = etiqueta
+                break
+        # La fecha recuperada puede meter el registro a un corte
+        detection.corte = corte_para_captura(detection.station, detection.captured_at)
+        detection.save()
 
     return metadata

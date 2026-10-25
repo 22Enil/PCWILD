@@ -1,7 +1,9 @@
+import json
 import os
 import uuid
 from datetime import date, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.files import File
 from django.core.files.storage import default_storage
@@ -13,7 +15,9 @@ from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import constant_time_compare
 from django.views import View
+from django.views.decorators.csrf import csrf_exempt
 from django.views.generic import DetailView, ListView, TemplateView
 from django.views.decorators.http import require_POST
 
@@ -25,7 +29,7 @@ from .forms import (
     StationForm,
     guardar_portada_temporal,
 )
-from .exif import registrar_metadatos
+from .exif import reintentar_metadatos, registrar_metadatos
 from .mixins import (
     ProjectContextMixin,
     ProjectMemberRequiredMixin,
@@ -774,6 +778,169 @@ def bulk_assign_label(request, pk, station_pk):
         )
 
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+# --- T2 Pieza 3: endpoints con token para el trabajador ----------------------
+# Frontera del acta (2026-10-14 #4): la vista JAMÁS ejecuta detección;
+# el trabajador (proceso aparte) consulta la cola por HTTP. No es "la
+# API completa": 2 endpoints mínimos, autenticados por token, sin sesión.
+# WORKER_TOKEN vacío en .env = endpoints cerrados (403 siempre).
+
+from .models import DetectionJob, Prediction  # noqa: E402
+
+
+def _trabajador_autorizado(request):
+    token = getattr(settings, "WORKER_TOKEN", "")
+    if not token:
+        return False
+    recibido = request.headers.get("Authorization", "")
+    candidato = (
+        recibido[6:].strip() if recibido.lower().startswith("token ") else recibido.strip()
+    )
+    return bool(candidato) and constant_time_compare(candidato, token)
+
+
+def _json_body(request):
+    try:
+        return json.loads(request.body.decode("utf-8")), None
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None, JsonResponse({"detalle": "cuerpo JSON inválido"}, status=400)
+
+
+def _sanitizar_bboxes(crudas, maximo=50):
+    """Cajas del trabajador -> lista limpia de flotantes en 0..1."""
+    if not isinstance(crudas, list):
+        return []
+    limpias = []
+    for caja in crudas[:maximo]:
+        if not isinstance(caja, dict):
+            continue
+        try:
+            limpia = {k: float(caja[k]) for k in ("x", "y", "w", "h") if k in caja}
+        except (TypeError, ValueError):
+            continue
+        if 0 < len(limpia) <= 4:
+            limpias.append(limpia)
+    return limpias
+
+
+@csrf_exempt
+@require_POST
+def trabajador_siguiente_trabajo(request):
+    """El trabajador pide trabajo: se le entrega el más viejo pendiente.
+
+    Se marca procesando (con candado de fila: dos trabajadores jamás
+    toman el mismo) y se reintentan los EXIF que hayan fallado en la
+    subida — milisegundos en el servidor. Devuelve los registros del
+    trabajo que aún no tienen predicción (un reintento salta hechos).
+    """
+    if not _trabajador_autorizado(request):
+        return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+
+    with transaction.atomic():
+        trabajo = (
+            DetectionJob.objects.select_for_update()
+            .filter(estado="pendiente")
+            .order_by("created_at")
+            .first()
+        )
+        if trabajo is None:
+            return JsonResponse({"trabajo": None})
+        trabajo.estado = "procesando"
+        trabajo.intentos += 1
+        if trabajo.started_at is None:
+            trabajo.started_at = timezone.now()
+        trabajo.save()
+
+    recuperados = 0
+    for deteccion in trabajo.detections.select_related("metadata"):
+        metadata = deteccion.meta
+        if metadata is None or metadata.estado == "pendiente":
+            metadata = reintentar_metadatos(deteccion)
+            if metadata is not None and metadata.estado == "extraido":
+                recuperados += 1
+
+    registros = [
+        {"id": d.pk, "url": d.image.url if d.image else None}
+        for d in trabajo.detections.filter(predictions__isnull=True).order_by("id")
+    ]
+    return JsonResponse(
+        {
+            "trabajo": {
+                "id": trabajo.pk,
+                "estacion": trabajo.station.name,
+                "intentos": trabajo.intentos,
+            },
+            "exif_recuperados": recuperados,
+            "registros": registros,
+        }
+    )
+
+
+@csrf_exempt
+@require_POST
+def trabajador_resultados(request):
+    """El trabajador entrega predicciones y cierra el trabajo.
+
+    Cada resultado: {detection_id, model_name, model_version?, label,
+    confidence, bboxes?}. El registro debe pertenecer al trabajo (los
+    ajenos no revelan nada: 400). estado final: "hecho" | "error".
+    """
+    if not _trabajador_autorizado(request):
+        return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+
+    cuerpo, respuesta_error = _json_body(request)
+    if respuesta_error:
+        return respuesta_error
+
+    trabajo = DetectionJob.objects.filter(pk=cuerpo.get("job_id")).first()
+    if trabajo is None:
+        return JsonResponse({"detalle": "trabajo no encontrado"}, status=404)
+    if trabajo.estado == "hecho":
+        return JsonResponse({"detalle": "trabajo ya cerrado"}, status=409)
+
+    ids_del_trabajo = set(trabajo.detections.values_list("pk", flat=True))
+    resultados = cuerpo.get("resultados", [])
+    if not isinstance(resultados, list):
+        return JsonResponse({"detalle": "resultados debe ser lista"}, status=400)
+
+    creadas = 0
+    for item in resultados:
+        if not isinstance(item, dict):
+            return JsonResponse({"detalle": "resultado inválido"}, status=400)
+        if item.get("detection_id") not in ids_del_trabajo:
+            return JsonResponse(
+                {"detalle": "registro no pertenece al trabajo"}, status=400
+            )
+        etiqueta = str(item.get("label", "")).strip()[:100]
+        nombre_modelo = str(item.get("model_name", "")).strip()[:50]
+        if not etiqueta or not nombre_modelo:
+            return JsonResponse({"detalle": "falta label o model_name"}, status=400)
+        try:
+            confianza = float(item.get("confidence"))
+        except (TypeError, ValueError):
+            return JsonResponse({"detalle": "confidence inválida"}, status=400)
+        if not 0.0 <= confianza <= 1.0:
+            return JsonResponse({"detalle": "confidence fuera de rango"}, status=400)
+        Prediction.objects.create(
+            detection_id=item["detection_id"],
+            model_name=nombre_modelo,
+            model_version=str(item.get("model_version", ""))[:20],
+            label=etiqueta,
+            confidence=confianza,
+            bboxes=_sanitizar_bboxes(item.get("bboxes")),
+        )
+        creadas += 1
+
+    estado_final = cuerpo.get("estado", "hecho")
+    if estado_final not in ("hecho", "error"):
+        estado_final = "hecho"
+    trabajo.estado = estado_final
+    trabajo.error = str(cuerpo.get("error", ""))[:2000] if estado_final == "error" else ""
+    trabajo.finished_at = timezone.now()
+    trabajo.save()
+
+    return JsonResponse({"detalle": "ok", "predicciones": creadas, "estado": estado_final})
 
 
 # --- T1 Pieza 4: cortes de la estación (auto-asignación por rango) ----------
