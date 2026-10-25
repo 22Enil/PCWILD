@@ -684,3 +684,22 @@ class SinonimosEspeciesTests(BaseConMiembro):
 
     def test_animal_generico_no_mapea(self):
         self.assertIsNone(etiqueta_desde_sugerencia(self.trap, "animal"))
+
+
+class OverlayConEtiquetasTests(VerPrediccionTests):
+    """Cajas con etiqueta+conf por caja (trabajador real) dibujan su tag."""
+
+    def test_imagen_con_cajas_etiquetadas_renderiza(self):
+        from apps.core.models import Prediction as P
+        P.objects.all().delete()
+        crear_prediction(
+            self.detection, label="persona", confidence=0.92,
+            bboxes=[
+                {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.4, "label": "persona", "conf": 0.92},
+                {"x": 0.55, "y": 0.3, "w": 0.2, "h": 0.3},  # sin etiqueta (vieja)
+            ],
+        )
+        response = self.client.get(self.url("imagen"))
+        self.assertEqual(response.status_code, 200)
+        con_tags = _PILImage.open(io.BytesIO(response.content))
+        self.assertEqual(con_tags.size, (300, 200))

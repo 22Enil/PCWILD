@@ -838,7 +838,9 @@ def _json_body(request):
 
 
 def _sanitizar_bboxes(crudas, maximo=50):
-    """Cajas del trabajador -> lista limpia de flotantes en 0..1."""
+    """Cajas del trabajador -> lista limpia: flotantes en 0..1 más la
+    etiqueta y confianza OPCIONALES por caja (para el overlay de
+    "Ver predicción")."""
     if not isinstance(crudas, list):
         return []
     limpias = []
@@ -849,8 +851,17 @@ def _sanitizar_bboxes(crudas, maximo=50):
             limpia = {k: float(caja[k]) for k in ("x", "y", "w", "h") if k in caja}
         except (TypeError, ValueError):
             continue
-        if 0 < len(limpia) <= 4:
-            limpias.append(limpia)
+        if not 0 < len(limpia) <= 4:
+            continue
+        if caja.get("label") is not None:
+            limpia["label"] = str(caja["label"])[:40]
+        try:
+            conf = float(caja.get("conf"))
+            if 0.0 <= conf <= 1.0:
+                limpia["conf"] = conf
+        except (TypeError, ValueError):
+            pass
+        limpias.append(limpia)
     return limpias
 
 
@@ -1285,8 +1296,25 @@ def _ruta_espejo_ia(detection):
     return detection.image.name.replace("/records/", "/records_ia/")
 
 
+def _fuente_anotacion(dibujo, ancho, alto):
+    """Fuente para los tags: Arial bold si está, la de PIL si no."""
+    from PIL import ImageFont
+
+    tamano = max(14, min(ancho, alto) // 28)
+    for nombre in ("arialbd.ttf", "arial.ttf", "seguisb.ttf"):
+        try:
+            return ImageFont.truetype(nombre, tamano)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
 def _dibujar_prediccion(detection):
-    """JPEG anotado (bytes en memoria) con las cajas de la sugerencia."""
+    """JPEG anotado (bytes en memoria) con las cajas de la sugerencia.
+
+    Cada caja lleva su tag "etiqueta XX%" arriba, anclado a la derecha
+    (estilo clásico de detección); sin etiqueta guardada (predicciones
+    viejas) se dibuja solo el recuadro."""
     from PIL import Image, ImageDraw
 
     sugerencia = detection.sugerencia_ia
@@ -1296,12 +1324,31 @@ def _dibujar_prediccion(detection):
             dibujo = ImageDraw.Draw(imagen)
             ancho, alto = imagen.size
             grosor = max(2, min(ancho, alto) // 300)
+            fuente = _fuente_anotacion(dibujo, ancho, alto)
             for caja in sugerencia.bboxes:
                 x = float(caja.get("x", 0)) * ancho
                 y = float(caja.get("y", 0)) * alto
                 w = float(caja.get("w", 0)) * ancho
                 h = float(caja.get("h", 0)) * alto
                 dibujo.rectangle([x, y, x + w, y + h], outline="#00E676", width=grosor)
+
+                texto = caja.get("label")
+                if texto:
+                    texto = f"{texto} {round(float(caja.get('conf', 0)) * 100)}%"
+                    caja_texto = dibujo.textbbox((0, 0), texto, font=fuente)
+                    tw, th = caja_texto[2] - caja_texto[0], caja_texto[3] - caja_texto[1]
+                    pad = grosor * 2
+                    # tag anclado a la derecha de la caja, encima; si no
+                    # cabe arriba, dentro de la caja (convención YOLO)
+                    tx = x + w - tw - pad
+                    ty = y - th - pad * 1.5
+                    if ty < 0:
+                        ty = y + pad
+                    dibujo.rectangle(
+                        [tx - pad, ty - pad // 2, tx + tw + pad, ty + th + pad // 2],
+                        fill="#00B25D",
+                    )
+                    dibujo.text((tx, ty), texto, fill="#FFFFFF", font=fuente)
         buffer = io.BytesIO()
         imagen.save(buffer, format="JPEG", quality=85)
         return buffer.getvalue()

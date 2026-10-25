@@ -66,8 +66,14 @@ def cargar_modelos():
     print("modelos listos")
 
 
-def _cajas_normalizadas(result, cajas):
-    """xyxy de YOLO -> nuestras cajas normalizadas {x,y,w,h} (0..1)."""
+def _cajas_normalizadas(result, cajas, etiqueta_caja):
+    """xyxy de YOLO -> cajas normalizadas {x,y,w,h,label,conf} (0..1).
+
+    Cada caja lleva SU etiqueta y confianza: "Ver predicción" las dibuja
+    estilo visión por computadora (tag sobre la caja). etiqueta_caja es
+    una función clase->texto (p. ej. persona para todo lo que cuenta como
+    Persona, o el nombre de la clase para especies).
+    """
     ancho, alto = result.orig_shape[1], result.orig_shape[0]
     salida = []
     for caja in cajas:
@@ -78,20 +84,32 @@ def _cajas_normalizadas(result, cajas):
                 "y": round(y1 / alto, 4),
                 "w": round((x2 - x1) / ancho, 4),
                 "h": round((y2 - y1) / alto, 4),
+                "label": etiqueta_caja(int(caja.cls)),
+                "conf": round(float(caja.conf), 3),
             }
         )
     return salida
 
 
-def _prediccion(result, cajas, etiqueta, model_name, model_version):
+def _prediccion(result, cajas, etiqueta_caja, etiqueta, model_name, model_version):
     confianzas = [float(c.conf) for c in cajas] or [0.0]
     return {
         "model_name": model_name,
         "model_version": model_version,
         "label": etiqueta,
         "confidence": max(confianzas),
-        "bboxes": _cajas_normalizadas(result, cajas),
+        "bboxes": _cajas_normalizadas(result, cajas, etiqueta_caja),
     }
+
+
+def _etiqueta_unica(texto):
+    """Caja con una sola etiqueta (persona cuenta personas y vehículos)."""
+    return lambda _clase: texto
+
+
+def _etiqueta_por_clase(result):
+    """Caja con el nombre de SU clase (especies: coyote/dog/gray_fox)."""
+    return lambda clase: result.names[clase]
 
 
 def cascada(ruta_imagen):
@@ -109,14 +127,16 @@ def cascada(ruta_imagen):
             return [_prediccion(resultado_vacio, [], "vacio", MODELO_VACIO_ID, MODELO_VACIO_VER)]
         return []  # ni objeto ni vacio: sin detecciones confiables
 
-    cajas_objeto = resultado_vacio.boxes
-    predicciones = [_prediccion(resultado_vacio, cajas_objeto, "objeto", MODELO_VACIO_ID, MODELO_VACIO_VER)]
+    cajas_objeto = [c for c in resultado_vacio.boxes if int(c.cls) == 0]
+    predicciones = [_prediccion(resultado_vacio, cajas_objeto, _etiqueta_unica("objeto"),
+                                "objeto", MODELO_VACIO_ID, MODELO_VACIO_VER)]
 
     resultado_persona = MODELOS["persona"].predict(ruta_imagen, conf=UMBRAL_PERSONA, verbose=False)[0]
     cajas_persona = [c for c in resultado_persona.boxes if int(c.cls) in CLASES_PERSONA]
     if cajas_persona:
         predicciones.append(
-            _prediccion(resultado_persona, cajas_persona, "persona", MODELO_PERSONA_ID, MODELO_PERSONA_VER)
+            _prediccion(resultado_persona, cajas_persona, _etiqueta_unica("persona"),
+                        "persona", MODELO_PERSONA_ID, MODELO_PERSONA_VER)
         )
         return predicciones
 
@@ -125,7 +145,8 @@ def cascada(ruta_imagen):
         mejor = max(resultado_especies.boxes, key=lambda c: float(c.conf))
         etiqueta = resultado_especies.names[int(mejor.cls)]
         predicciones.append(
-            _prediccion(resultado_especies, resultado_especies.boxes, etiqueta, MODELO_ESPECIES_ID, MODELO_ESPECIES_VER)
+            _prediccion(resultado_especies, resultado_especies.boxes, _etiqueta_por_clase(resultado_especies),
+                        etiqueta, MODELO_ESPECIES_ID, MODELO_ESPECIES_VER)
         )
     # sin persona ni especie: la sugerencia queda como "objeto" (el
     # usuario etiqueta a mano; el mapeo no inventa)
