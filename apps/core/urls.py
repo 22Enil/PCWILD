@@ -100,6 +100,16 @@ urlpatterns = [
         name="api-trabajador-resultados",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/aceptar-sugerencias-ia/",
+        views.aceptar_sugerencias_ia,
+        name="aceptar-sugerencias-ia",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/aceptar-sugerencia/",
+        views.aceptar_sugerencia,
+        name="aceptar-sugerencia",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/cola/reintentar/",
         views.cola_reintentar,
         name="cola-reintentar",

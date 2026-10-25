@@ -92,8 +92,10 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                     IA: {{ sugerencia.label }} {% widthratio sugerencia.confidence 1 100 %}%
                 </span>
                 {% elif sugerencia and detection.is_validated %}
-                <span class="badge text-bg-secondary sugerencia-badge flex-shrink-0"
-                      title="Sugerencia IA ya atendida ({{ sugerencia.label }})">IA ✓</span>
+                <button type="button" class="badge text-bg-secondary sugerencia-badge atendida flex-shrink-0"
+                        data-id="{{ detection.pk }}"
+                        title="Sugerencia IA atendida ({{ sugerencia.label }}) — clic para aceptarla en este registro">
+                    IA ✓</button>
                 {% endif %}
                 {% endwith %}
                 <button type="button" class="btn btn-sm btn-outline-primary btn-abrir-modal flex-shrink-0"

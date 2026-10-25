@@ -546,6 +546,12 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         # corte comparten una fuente puesta a mano y queda algo por aplicar
         context["sugerencias_corte"] = sugerencias_aplicar_al_corte(station)
         context.update(_contexto_cola(station))
+        # T2: cuántos de ESTA página son pendientes con sugerencia (botón)
+        context["sugeribles_pagina"] = sum(
+            1
+            for d in context["detections"]
+            if d.label_id is None and d.sugerencia_ia is not None
+        )
 
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
@@ -675,7 +681,9 @@ def assign_detection_label(request, pk, station_pk, detection_id):
         detection.label = label
         detection.is_validated = True
         detection.validated_by = request.user
-        detection.is_corrected = False
+        # Manual = palabra humana que reemplaza la sugerencia (T2):
+        # True distingue "corregí/decidí yo" del "acepté la IA" (False)
+        detection.is_corrected = True
     detection.save()
 
     if request.headers.get("HX-Request"):
@@ -774,7 +782,7 @@ def bulk_assign_label(request, pk, station_pk):
         detections.update(
             label=label,
             is_validated=True,
-            is_corrected=False,
+            is_corrected=True,
             validated_by=request.user,
         )
 
@@ -967,7 +975,12 @@ def trabajador_resultados(request):
 # --- T1 Pieza 4: cortes de la estación (auto-asignación por rango) ----------
 
 from .forms import CorteForm, FuenteCorteForm, OffsetCorteForm  # noqa: E402
-from .models import Corte, FUENTES_FECHA, reasignar_cortes  # noqa: E402
+from .models import (  # noqa: E402
+    Corte,
+    FUENTES_FECHA,
+    etiqueta_desde_sugerencia,
+    reasignar_cortes,
+)
 
 
 def _render_cortes(
@@ -1154,6 +1167,105 @@ def corte_fuente(request, pk, station_pk, corte_pk):
     for errores_valor in form.errors.values():
         for error in errores_valor:
             messages.error(request, error)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+def _aplicar_sugerencia(detection, user):
+    """Acepta la sugerencia IA de UN registro. Devuelve:
+    'aceptadas', 'sin_sugerencia', 'sin_mapeo' o 'ya_etiquetadas'."""
+    if detection.label_id is not None:
+        return "ya_etiquetada"
+    sugerencia = detection.sugerencia_ia
+    if sugerencia is None:
+        return "sin_sugerencia"
+    etiqueta = etiqueta_desde_sugerencia(detection.station.project, sugerencia.label)
+    if etiqueta is None:
+        return "sin_mapeo"
+    detection.label = etiqueta
+    detection.is_validated = True
+    detection.validated_by = user
+    detection.is_corrected = False  # aceptar la IA no es corregirla
+    detection.save()
+    return "aceptadas"
+
+
+@project_member_required()
+@require_POST
+def aceptar_sugerencias_ia(request, pk, station_pk):
+    """Acepta en lote las sugerencias IA de registros pendientes.
+
+    Solo toca los pendientes (label NULL) de la página actual con el
+    filtro activo — la lista de ids la manda el navegador, pero la
+    verdad la re-verifica el servidor. Respuesta: rejilla re-renderizada
+    + evento "ia:aceptada" con el resumen para el toast.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+
+    ids_crudos = [x for x in request.POST.get("detection_ids", "").split(",") if x]
+    if not ids_crudos:
+        return HttpResponse("No se recibieron registros", status=400)
+    try:
+        ids = [int(x) for x in ids_crudos]
+    except ValueError:
+        return HttpResponse("Ids inválidos", status=400)
+
+    conteo = {"aceptadas": 0, "sin_sugerencia": 0, "sin_mapeo": 0, "ya_etiquetadas": 0}
+    detections = station.detections.filter(pk__in=ids, label__isnull=True)
+    for detection in detections:
+        conteo[_aplicar_sugerencia(detection, request.user)] += 1
+
+    if request.headers.get("HX-Request"):
+        page = request.POST.get("page") or "1"
+        estado = request.POST.get("estado", "todos")
+        queryset = _detections_con_sugerencia(station)
+        if estado == "pendientes":
+            queryset = queryset.filter(is_validated=False)
+        elif estado == "validados":
+            queryset = queryset.filter(is_validated=True)
+        paginator = Paginator(queryset, 12)
+        response = render(
+            request,
+            "core/stations/_gallery_grid.html",
+            {
+                "detections": paginator.get_page(page),
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+                "sugeribles_pagina": 0,
+            },
+        )
+        response["HX-Trigger"] = json.dumps({"ia:aceptada": conteo})
+        return response
+
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
+def aceptar_sugerencia(request, pk, station_pk, detection_id):
+    """Acepta la sugerencia IA de UN registro (clic en el badge gris)."""
+    station = _estacion_con_acceso(request, pk, station_pk)
+    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+
+    resultado = _aplicar_sugerencia(detection, request.user)
+    if resultado not in ("aceptadas", "ya_etiquetadas"):
+        return HttpResponse(
+            {"sin_sugerencia": "El registro no tiene sugerencia IA",
+             "sin_mapeo": "La etiqueta sugerida no existe en el catálogo"}[resultado],
+            status=400,
+        )
+
+    if request.headers.get("HX-Request"):
+        return render(
+            request,
+            "core/stations/_detection_card.html",
+            {
+                "detection": detection,
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+            },
+        )
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
 

@@ -707,6 +707,64 @@ def corte_para_captura(station, captured_at):
 FUENTES_MANUALES = {"ModifyDate", "FileModifyDate", "FileCreateDate"}
 
 
+# Etiquetas crudas de los modelos que equivalen a las excepciones del
+# proyecto (T2). Vehículos incluidos en Persona: decisión de Enil que vive
+# en el detector de personas (clases COCO con autos/motos/bicis).
+SUGERENCIA_SINONIMOS_PERSONA = {
+    "persona", "person", "humano", "people",
+    "vehicle", "car", "truck", "bus", "motorcycle", "bicycle", "train",
+}
+SUGERENCIA_SINONIMOS_VACIO = {"vacio", "vacío", "empty", "nada"}
+
+
+def _normalizar_sugerencia(texto):
+    return unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode().strip().lower()
+
+
+def etiqueta_desde_sugerencia(trap_project, texto):
+    """Etiqueta cruda del modelo -> Label del proyecto (o None si no mapea).
+
+    Orden: sinónimos de excepciones (Persona/Vacío) → etiqueta existente
+    del proyecto por nombre común o científico → catálogo global (y si
+    está ahí, se AGREGA al proyecto: regla F2.5/T2 "confirmar una especie
+    nueva la agrega sola"). Nunca inventa etiquetas fuera del catálogo.
+    """
+    normalizado = _normalizar_sugerencia(texto or "")
+    if not normalizado:
+        return None
+
+    etiquetas = Label.objects.filter(group__project=trap_project).select_related(
+        "global_label"
+    )
+
+    if normalizado in SUGERENCIA_SINONIMOS_PERSONA:
+        return etiquetas.filter(common_name__iexact="Persona").first()
+    if normalizado in SUGERENCIA_SINONIMOS_VACIO:
+        return etiquetas.filter(common_name__iexact="Vacío").first()
+
+    # Especie: nombre común o científico, en el proyecto o en el catálogo global
+    for etiqueta in etiquetas:
+        candidatos = {etiqueta.common_name, etiqueta.scientific_name or ""}
+        if etiqueta.global_label:
+            candidatos.add(etiqueta.global_label.common_name)
+            candidatos.add(etiqueta.global_label.scientific_name or "")
+        if normalizado in {_normalizar_sugerencia(c) for c in candidatos if c}:
+            return etiqueta
+
+    global_label = GlobalLabel.objects.filter(
+        models.Q(common_name__iexact=texto) | models.Q(scientific_name__iexact=texto)
+    ).first()
+    if global_label is None:
+        return None
+    grupo = crear_catalogo_inicial(trap_project)
+    return grupo.labels.create(
+        common_name=global_label.common_name,
+        scientific_name=global_label.scientific_name,
+        global_label=global_label,
+        color=global_label.color,
+    )
+
+
 def sugerencias_aplicar_al_corte(station):
     """Detecta el patrón "esta fuente va para todo el corte" (T1).
 

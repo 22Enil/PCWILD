@@ -5,6 +5,7 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/station.css' %}">
+<link rel="stylesheet" href="{% static 'css/vendor/sweetalert2.min.css' %}">
 {% endblock %}
 
 {% block content %}
@@ -115,6 +116,13 @@
                                 Seleccionar página
                             </label>
                         </div>
+                        {% if sugeribles_pagina %}
+                        <button type="button" class="btn btn-primary btn-sm" id="btnAceptarIA"
+                                title="Acepta la sugerencia IA de los pendientes de esta página">
+                            <i class="bi bi-magic"></i> Aceptar sugerencias IA
+                            <span class="badge text-bg-light">{{ sugeribles_pagina }}</span>
+                        </button>
+                        {% endif %}
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal"
                                 data-bs-target="#modalEtiquetas" title="Agregar especies del catálogo global">
                             <i class="bi bi-tags"></i> Etiquetas
@@ -356,6 +364,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="{% static 'js/vendor/sweetalert2.min.js' %}"></script>
 <script>
     (function () {
         // Sidebar de etiquetas: colapsar/expandir y búsqueda en vivo
@@ -470,6 +479,15 @@
             // Selector de fuente de fecha (T1): sus clics cambian la fuente,
             // no seleccionan la tarjeta ni ciclan la etiqueta.
             if (ev.target.closest(".selector-fecha")) return;
+
+            // Badge IA ✓ atendido (T2): clic = aceptar la sugerencia de ESE
+            // registro (re-habilitación del acta). No selecciona la tarjeta.
+            const badgeIA = ev.target.closest(".sugerencia-badge.atendida");
+            if (badgeIA) {
+                ev.stopPropagation();
+                aceptarUna(badgeIA.dataset.id);
+                return;
+            }
 
             // 0) Botón pantalla completa → abrir el modal en ese registro
             const btnModal = ev.target.closest(".btn-abrir-modal");
@@ -595,6 +613,67 @@
                 swap: "outerHTML",
                 select: "#accionesEstacion",
             });
+        });
+
+        // --- Aceptar sugerencia IA (T2): lote (pendientes de la página con
+        // el filtro activo, confirmados con Swal) y unidad (badge gris).
+        const urlAceptarLote = "{% url 'core:aceptar-sugerencias-ia' trap_project.pk station.pk %}";
+        const baseAceptarUna = "{% url 'core:aceptar-sugerencia' trap_project.pk station.pk 0 %}".replace("/0/aceptar-sugerencia/", "/__ID__/aceptar-sugerencia/");
+        const urlAceptarUna = (id) => baseAceptarUna.replace("__ID__", id);
+
+        function pendientesConSugerencia() {
+            return tarjetas().filter(function (card) {
+                const badge = card.querySelector(".detection-badge");
+                return badge && badge.dataset.labelId === "none" &&
+                       !!card.querySelector(".sugerencia-badge");
+            });
+        }
+
+        async function aceptarLote() {
+            const cards = pendientesConSugerencia();
+            if (!cards.length) return;
+            const resultado = await Swal.fire({
+                title: "¿Aceptar " + cards.length + " sugerencia(s) IA?",
+                text: "Se validan solo los pendientes de esta página con la etiqueta que la IA propuso.",
+                icon: "question",
+                showCancelButton: true,
+                confirmButtonText: "Aceptar",
+                cancelButtonText: "Cancelar",
+            });
+            if (!resultado.isConfirmed) return;
+            const page = new URLSearchParams(location.search).get("page") || "1";
+            htmx.ajax("POST", urlAceptarLote, {
+                target: "#galeriaRegistros",
+                swap: "outerHTML",
+                values: {
+                    detection_ids: cards.map(function (c) { return c.dataset.detectionId; }).join(","),
+                    page: page,
+                    estado: estadoActual,
+                },
+            });
+        }
+
+        function aceptarUna(id) {
+            htmx.ajax("POST", urlAceptarUna(id), {
+                target: "#det-" + id,
+                swap: "outerHTML",
+                values: {},
+            });
+        }
+
+        document.getElementById("btnAceptarIA")?.addEventListener("click", aceptarLote);
+
+        const toastIA = Swal.mixin({
+            toast: true, position: "top-end", showConfirmButton: false, timer: 4000,
+        });
+        document.body.addEventListener("ia:aceptada", function (ev) {
+            const d = ev.detail || {};
+            let texto = (d.aceptadas || 0) + " aceptada(s)";
+            const extras = [];
+            if (d.sin_sugerencia) extras.push(d.sin_sugerencia + " sin sugerencia");
+            if (d.sin_mapeo) extras.push(d.sin_mapeo + " sin etiqueta mapeable");
+            if (extras.length) texto += " · " + extras.join(", ");
+            toastIA.fire({ icon: "success", title: texto });
         });
 
         // --- Cortes (T1): al cambiar cortes (alta/edición/baja/fuente

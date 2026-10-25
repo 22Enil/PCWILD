@@ -363,9 +363,9 @@ class SugerenciaIATests(BaseConMiembro):
     def test_tarjeta_sin_predicciones_no_muestra_badge(self):
         Detection.objects.create(station=self.station)
         response = self.client.get(self.url_detalle)
-        # (el JS de la página contiene "IA: " por el modal; el badge es el
-        # marcador confiable de presencia/ausencia)
-        self.assertNotContains(response, "sugerencia-badge")
+        # (el JS de la página menciona .sugerencia-badge; la aguja segura
+        # es el markup del badge azul)
+        self.assertNotContains(response, "text-truncate sugerencia-badge")
 
     def test_registro_validado_muestra_badge_gris_atendido(self):
         deteccion = self.registro_con_prediccion("persona", 0.91)
@@ -406,3 +406,155 @@ class SugerenciaIATests(BaseConMiembro):
         self.assertEqual(trabajo.error, "")
         # el botón de reintentar ya no aparece (no quedan errores)
         self.assertNotContains(response, "Reintentar")
+
+
+# --- Pieza 6: aceptar sugerencia IA -------------------------------------------
+
+from .models import GlobalLabel, Label, etiqueta_desde_sugerencia
+
+
+class EtiquetaDesdeSugerenciaTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Mapeo", project_type="monitoreo",
+        )
+        from .models import crear_catalogo_inicial
+        crear_catalogo_inicial(self.trap)
+
+    def test_persona_mapea_a_la_excepcion(self):
+        etiqueta = etiqueta_desde_sugerencia(self.trap, "persona")
+        self.assertEqual(etiqueta.common_name, "Persona")
+
+    def test_vehiculo_cuenta_como_persona(self):
+        self.assertEqual(etiqueta_desde_sugerencia(self.trap, "car").common_name, "Persona")
+
+    def test_vacio_mapea_con_y_sin_acento(self):
+        self.assertEqual(etiqueta_desde_sugerencia(self.trap, "vacío").common_name, "Vacío")
+
+    def test_especie_del_proyecto_por_nombre(self):
+        grupo = self.trap.label_groups.first()
+        grupo.labels.create(common_name="Coyote", scientific_name="Canis latrans")
+        por_comun = etiqueta_desde_sugerencia(self.trap, "coyote")
+        por_cientifico = etiqueta_desde_sugerencia(self.trap, "canis latrans")
+        self.assertEqual(por_comun.common_name, "Coyote")
+        self.assertEqual(por_cientifico.common_name, "Coyote")
+
+    def test_especie_nueva_del_catalogo_global_se_agrega(self):
+        GlobalLabel.objects.get_or_create(
+            common_name="Puma concolor", scientific_name="Puma concolor"
+        )[0]
+        antes = Label.objects.filter(group__project=self.trap).count()
+        etiqueta = etiqueta_desde_sugerencia(self.trap, "puma concolor")
+        self.assertEqual(etiqueta.common_name, "Puma concolor")
+        self.assertEqual(
+            Label.objects.filter(group__project=self.trap).count(), antes + 1
+        )
+        # y una segunda llamada no duplica
+        etiqueta_desde_sugerencia(self.trap, "Puma concolor")
+        self.assertEqual(Label.objects.filter(group__project=self.trap).count(), antes + 1)
+
+    def test_desconocida_devuelve_none(self):
+        self.assertIsNone(etiqueta_desde_sugerencia(self.trap, "aliens"))
+
+
+class AceptarSugerenciaIATests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="AceptarIA", project_type="monitoreo",
+        )
+        from .models import crear_catalogo_inicial
+        crear_catalogo_inicial(self.trap)
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_lote = reverse(
+            "core:aceptar-sugerencias-ia",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def registro(self, etiqueta_ia=None):
+        deteccion = Detection.objects.create(station=self.station)
+        if etiqueta_ia:
+            crear_prediction(deteccion, label=etiqueta_ia, confidence=0.9)
+        return deteccion
+
+    def test_lote_acepta_solo_pendientes_con_sugerencia_mapeable(self):
+        con_persona = self.registro("persona")
+        sin_sugerencia = self.registro()
+        no_mapeable = self.registro("aliens")
+
+        response = self.client.post(self.url_lote, {
+            "detection_ids": ",".join(str(d.pk) for d in (con_persona, sin_sugerencia, no_mapeable)),
+            "page": "1", "estado": "todos",
+        }, headers={"HX-Request": "true"})
+
+        self.assertEqual(response.status_code, 200)
+        con_persona.refresh_from_db()
+        sin_sugerencia.refresh_from_db()
+        no_mapeable.refresh_from_db()
+        self.assertEqual(con_persona.label.common_name, "Persona")
+        self.assertTrue(con_persona.is_validated)
+        self.assertFalse(con_persona.is_corrected)  # aceptar IA ≠ corregir
+        self.assertIsNone(sin_sugerencia.label)
+        self.assertIsNone(no_mapeable.label)
+        detalle = response["HX-Trigger"]
+        self.assertIn('"aceptadas": 1', detalle)
+        self.assertIn('"sin_sugerencia": 1', detalle)
+        self.assertIn('"sin_mapeo": 1', detalle)
+
+    def test_lote_ignora_ya_etiquetados_aunque_lleguen_en_los_ids(self):
+        deteccion = self.registro("persona")
+        deteccion.label = Label.objects.filter(
+            group__project=self.trap, common_name="Vacío"
+        ).first()
+        deteccion.is_validated = True
+        deteccion.save()
+
+        self.client.post(self.url_lote, {
+            "detection_ids": str(deteccion.pk), "page": "1", "estado": "todos",
+        }, headers={"HX-Request": "true"})
+
+        deteccion.refresh_from_db()
+        self.assertEqual(deteccion.label.common_name, "Vacío")  # intacta
+
+    def test_aceptar_individual_por_badge(self):
+        deteccion = self.registro("vacio")
+        url = reverse(
+            "core:aceptar-sugerencia",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": deteccion.pk,
+            },
+        )
+        response = self.client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        deteccion.refresh_from_db()
+        self.assertEqual(deteccion.label.common_name, "Vacío")
+        self.assertTrue(deteccion.is_validated)
+        self.assertFalse(deteccion.is_corrected)
+        # la tarjeta re-renderizada muestra la sugerencia atendida
+        self.assertContains(response, "IA ✓")
+
+    def test_etiquetado_manual_cuenta_como_correccion(self):
+        deteccion = self.registro("persona")
+        url = reverse(
+            "core:assign-label",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": deteccion.pk,
+            },
+        )
+        vacio = Label.objects.filter(
+            group__project=self.trap, common_name="Vacío"
+        ).first()
+        self.client.post(url, {"label_id": vacio.pk}, headers={"HX-Request": "true"})
+        deteccion.refresh_from_db()
+        self.assertTrue(deteccion.is_corrected)  # manual = corregir (acta T2)
+
+    def test_sin_ids_da_400(self):
+        response = self.client.post(self.url_lote, {"detection_ids": ""})
+        self.assertEqual(response.status_code, 400)
