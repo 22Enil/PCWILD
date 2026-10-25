@@ -348,8 +348,9 @@
    el detalle del offset. Usa variables del tema, nunca colores fijos. */
 .chip-corte{
     display:block;
+    flex:1 1 auto;      /* comparte fila con el punto de selección */
     max-width:100%;
-    min-width:0;
+    min-width:0;        /* y aun así recorta nombres largos de corte */
     color:var(--text-secondary);
     font-size:0.68rem;
     line-height:1.1;

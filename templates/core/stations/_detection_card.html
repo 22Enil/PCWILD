@@ -21,12 +21,11 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
             </div>
         {% endif %}
         <div class="card-body p-2">
-            <div class="d-flex align-items-center gap-2 mb-1">
+            <div class="d-flex align-items-center mb-1">
                 <p class="small text-truncate mb-0" title="{{ detection.original_filename }}"
                    style="min-width: 0; flex: 1 1 auto;">
                     {{ detection.original_filename|default:"—" }}
                 </p>
-                <span class="seleccion-dot" aria-hidden="true"><i class="bi bi-check"></i></span>
             </div>
             {% with meta=detection.meta %}
             <div class="d-flex align-items-center gap-1 mb-1 selector-fecha">
@@ -109,10 +108,13 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                     <i class="bi bi-arrows-fullscreen"></i>
                 </button>
             </div>
-            <span class="chip-corte mt-1"
-                  title="{% if detection.corte %}Corte «{{ detection.corte.name }}»{% if detection.corte.offset %} · offset {{ detection.corte.offset_descripcion }} · fecha efectiva: {{ detection.fecha_efectiva|date:'d M Y H:i' }}{% endif %}{% else %}Fuera de toda ventana de corte (el registro sigue visible){% endif %}">
-                {{ detection.corte.name|default:"Sin corte" }}
-            </span>
+            <div class="d-flex justify-content-between align-items-center gap-2 mt-1">
+                <span class="chip-corte"
+                      title="{% if detection.corte %}Corte «{{ detection.corte.name }}»{% if detection.corte.offset %} · offset {{ detection.corte.offset_descripcion }} · fecha efectiva: {{ detection.fecha_efectiva|date:'d M Y H:i' }}{% endif %}{% else %}Fuera de toda ventana de corte (el registro sigue visible){% endif %}">
+                    {{ detection.corte.name|default:"Sin corte" }}
+                </span>
+                <span class="seleccion-dot" aria-hidden="true"><i class="bi bi-check"></i></span>
+            </div>
         </div>
     </div>
 </div>
