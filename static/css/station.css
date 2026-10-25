@@ -342,3 +342,28 @@
 .sidebar-modal.collapsed .label-item {
     justify-content: center;
 }
+
+/* Chip de corte en la tarjeta (T1): pequeño, temado, clickeable (abre el
+   modal de cortes). Usa las variables del tema — nunca colores fijos. */
+.chip-corte{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    max-width:100%;
+    min-width:0;
+    padding:0;
+    border:none;
+    background:none;
+    color:var(--text-secondary);
+    font-size:0.72rem;
+    cursor:pointer;
+}
+.chip-corte:hover{
+    color:var(--text-main);
+}
+.chip-corte span{
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+}

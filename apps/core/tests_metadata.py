@@ -561,6 +561,11 @@ class CortesTests(BaseConMiembro):
         self.assertContains(response, "cortes:changed")
         # El panel fijo anterior desapareció
         self.assertNotContains(response, 'id="cortesPanel"')
+        # Chip de corte en el card: nombre del corte si pertenece,
+        # "Sin corte" si está fuera (y clic abre el modal)
+        self.assertContains(response, "chip-corte")
+        self.assertContains(response, 'data-bs-target="#modalCortes"')
+        self.assertContains(response, ">Marzo<")
         # El modal refresca su contenido al abrirse (no muestra datos viejos)
         self.assertContains(response, "shown.bs.modal")
 
