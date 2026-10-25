@@ -158,8 +158,8 @@ reasignan los registros por rango en el servidor y disparan
                 <!-- Ajustes del corte (T1 Pieza 5): offset del reloj + fuente masiva -->
                 <tr class="collapse {% if editando_pk == corte.pk and form_offset or editando_pk == corte.pk and form_fuente %}show{% endif %}" id="ajustesCorte-{{ corte.pk }}">
                     <td colspan="4" class="bg-body-tertiary">
-                        <div class="row g-3">
-                            <div class="col-lg-6">
+                        <div class="d-grid gap-2">
+                            <div>
                                 <form hx-post="{% url 'core:corte-offset' trap_project.pk station.pk corte.pk %}"
                                       hx-target="#cortesCuerpo" hx-swap="outerHTML"
                                       class="border rounded p-2 h-100">
@@ -256,7 +256,7 @@ reasignan los registros por rango en el servidor y disparan
                                     </div>
                                 </form>
                             </div>
-                            <div class="col-lg-6">
+                            <div>
                                 <form hx-post="{% url 'core:corte-fuente' trap_project.pk station.pk corte.pk %}"
                                       hx-target="#cortesCuerpo" hx-swap="outerHTML"
                                       class="border rounded p-2 h-100">
