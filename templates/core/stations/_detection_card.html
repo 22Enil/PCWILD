@@ -106,12 +106,12 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                 <span class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
                     <span class="d-flex align-items-center gap-1">
                         {% if detection.sugerencia_ia %}
-                        <button type="button" class="btn btn-sm btn-outline-secondary p-1 btn-ver-prediccion"
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-ver-prediccion"
                                 data-id="{{ detection.pk }}" title="Ver predicción (cajas de la IA)">
                             <i class="bi bi-eye"></i>
                         </button>
                         {% endif %}
-                        <button type="button" class="btn btn-sm btn-outline-secondary p-1 btn-abrir-modal"
+                        <button type="button" class="btn btn-sm btn-outline-secondary btn-abrir-modal"
                                 data-id="{{ detection.pk }}" title="Pantalla completa">
                             <i class="bi bi-arrows-fullscreen"></i>
                         </button>
