@@ -90,13 +90,10 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                     <i class="bi bi-arrows-fullscreen"></i>
                 </button>
             </div>
-            <div class="mt-1">
-                <button type="button" class="chip-corte" data-bs-toggle="modal" data-bs-target="#modalCortes"
-                        title="{% if detection.corte %}Pertenece al corte «{{ detection.corte.name }}»{% if detection.corte.offset %} · offset {{ detection.corte.offset_descripcion }}{% endif %}{% else %}Fuera de toda ventana de corte (el registro sigue visible){% endif %} — clic para ver los cortes">
-                    <i class="bi bi-scissors" aria-hidden="true"></i>
-                    <span class="text-truncate">{{ detection.corte.name|default:"Sin corte" }}</span>
-                </button>
-            </div>
+            <button type="button" class="chip-corte mt-1" data-bs-toggle="modal" data-bs-target="#modalCortes"
+                    title="{% if detection.corte %}Pertenece al corte «{{ detection.corte.name }}»{% if detection.corte.offset %} · offset {{ detection.corte.offset_descripcion }}{% endif %}{% else %}Fuera de toda ventana de corte (el registro sigue visible){% endif %} — clic para ver los cortes">
+                <span class="text-truncate">{{ detection.corte.name|default:"Sin corte" }}</span>
+            </button>
         </div>
     </div>
 </div>

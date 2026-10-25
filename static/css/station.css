@@ -343,25 +343,27 @@
     justify-content: center;
 }
 
-/* Chip de corte en la tarjeta (T1): pequeño, temado, clickeable (abre el
-   modal de cortes). Usa las variables del tema — nunca colores fijos. */
+/* Chip de corte en la tarjeta (T1): solo texto pequeño, temado y
+   clickeable (abre el modal de cortes) — sin ícono ni cápsula, a
+   pedido de Enil. Usa las variables del tema, nunca colores fijos. */
 .chip-corte{
-    display:inline-flex;
-    align-items:center;
-    gap:4px;
+    display:block;
     max-width:100%;
     min-width:0;
     padding:0;
     border:none;
     background:none;
     color:var(--text-secondary);
-    font-size:0.72rem;
+    font-size:0.68rem;
+    line-height:1.1;
+    text-align:left;
     cursor:pointer;
 }
 .chip-corte:hover{
     color:var(--text-main);
 }
 .chip-corte span{
+    display:block;
     min-width:0;
     overflow:hidden;
     text-overflow:ellipsis;
