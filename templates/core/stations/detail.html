@@ -676,7 +676,11 @@
             });
         }
 
-        document.getElementById("btnAceptarIA")?.addEventListener("click", aceptarLote);
+        // DELEGADO en body: el botón se re-renderiza (aparece/desaparece)
+        // tras cada acción y un listener directo moriría con cada swap.
+        document.body.addEventListener("click", function (ev) {
+            if (ev.target.closest("#btnAceptarIA")) aceptarLote();
+        });
 
         document.body.addEventListener("ia:aceptada", refrescarBotonIA);
 
