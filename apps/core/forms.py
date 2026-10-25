@@ -5,6 +5,7 @@ avanza con datos limpios y crea el proyecto al final en una transacción.
 """
 import os
 import uuid
+from datetime import timedelta
 
 from django import forms
 from django.core.files.storage import default_storage
@@ -309,45 +310,104 @@ class CorteForm(PasoWizardForm):
         return limpio
 
 
-class OffsetCorteForm(forms.Form):
-    """Offset del reloj de un corte (T1 Pieza 5) como par de referencia.
+class CorreccionRelojForm(forms.Form):
+    """Corrección del reloj de un corte (T1/T2) — wizard de 3 modos.
 
-    "La cámara decía X / la hora real era Y" → offset = Y − X. Soporta
-    correcciones de años (p. ej. 2024→2026). Ambas vacías = quitar offset;
-    solo una = error.
+    Los tres modos (y "quitar") producen lo mismo: un timedelta para
+    Corte.offset, con fecha_efectiva calculada al vuelo (EXIF intactos).
+    - fecha:   par "la cámara decía / en realidad era" (precargable con
+               el primer registro del corte).
+    - hora:    cantidad (con signo) en horas o minutos.
+    - anclaje: una sola fecha real — despliegue (primer registro) o
+               recuperación (último); el offset se calcula solo.
     """
 
+    MODOS = [
+        ("fecha", "Fecha"),
+        ("hora", "Hora"),
+        ("anclaje", "Anclaje"),
+    ]
+
+    modo = forms.ChoiceField(choices=MODOS + [("quitar", "Quitar")], initial="fecha")
+    # modo fecha
     camara_decia = forms.DateTimeField(
-        label="La cámara decía",
-        required=False,
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        required=False, widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
         input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
     )
     hora_real = forms.DateTimeField(
-        label="La hora real era",
-        required=False,
-        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        required=False, widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
+        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
+    )
+    # modo hora
+    cantidad = forms.IntegerField(required=False, min_value=-100000, max_value=100000)
+    unidad = forms.ChoiceField(
+        required=False, choices=[("horas", "horas"), ("minutos", "minutos")]
+    )
+    # modo anclaje
+    tipo_anclaje = forms.ChoiceField(
+        required=False, choices=[("despliegue", "despliegue"), ("recuperacion", "recuperación")]
+    )
+    fecha_ancla = forms.DateTimeField(
+        required=False, widget=forms.DateTimeInput(attrs={"type": "datetime-local"}),
         input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"],
     )
 
+    def __init__(self, *args, corte=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.corte = corte
+        self.offset_final = None
+        self.modo_activo = None
+
     def clean(self):
         limpio = super().clean()
-        camara = limpio.get("camara_decia")
-        real = limpio.get("hora_real")
-        if bool(camara) != bool(real):
+        modo = limpio.get("modo", "fecha")
+        self.modo_activo = modo
+
+        if modo == "quitar":
+            self.offset_final = timedelta(0)
+            return limpio
+
+        if modo == "fecha":
+            camara = limpio.get("camara_decia")
+            real = limpio.get("hora_real")
+            if not camara or not real:
+                raise forms.ValidationError(
+                    "Indica la fecha que decía la cámara y la fecha real."
+                )
+            self.offset_final = real - camara
+
+        elif modo == "hora":
+            cantidad = limpio.get("cantidad")
+            unidad = limpio.get("unidad") or "horas"
+            if cantidad is None:
+                raise forms.ValidationError("Indica cuánto sumar o restar (con signo).")
+            self.offset_final = timedelta(
+                **{"hours": cantidad} if unidad == "horas" else {"minutes": cantidad}
+            )
+
+        elif modo == "anclaje":
+            ancla = limpio.get("fecha_ancla")
+            tipo = limpio.get("tipo_anclaje") or "despliegue"
+            if not ancla:
+                raise forms.ValidationError("Indica la fecha del anclaje.")
+            registros = self.corte.registros.exclude(captured_at__isnull=True).order_by(
+                "captured_at"
+            )
+            if not registros.exists():
+                raise forms.ValidationError(
+                    "El corte no tiene registros con fecha para anclar."
+                )
+            referencia = registros.first() if tipo == "despliegue" else registros.last()
+            self.offset_final = ancla - referencia.captured_at
+
+        else:
+            raise forms.ValidationError("Modo de corrección desconocido.")
+
+        if self.offset_final == timedelta(0):
             raise forms.ValidationError(
-                "Indica ambas fechas (cámara y real) o ninguna para quitar el offset."
+                "La corrección resulta en cero: revisa las fechas (o usa Quitar)."
             )
         return limpio
-
-    @property
-    def offset_calculado(self):
-        """timedelta a guardar, o None si no vino par (se interpreta como 0)."""
-        camara = self.cleaned_data.get("camara_decia")
-        real = self.cleaned_data.get("hora_real")
-        if camara and real:
-            return real - camara
-        return None
 
 
 class FuenteCorteForm(forms.Form):

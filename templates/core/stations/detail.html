@@ -636,6 +636,28 @@
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
 
+        // --- Wizard de reloj del corte (T2): los radios de modo muestran
+        // su grupo de campos y su ayuda contextual. Delegado en body para
+        // sobrevivir a los swaps del panel de cortes.
+        function actualizarModoReloj(raiz) {
+            const marcado = raiz.querySelector("input[name='modo']:checked");
+            if (!marcado) return;
+            raiz.querySelectorAll("[data-grupo-reloj]").forEach(function (grupo) {
+                grupo.classList.toggle("d-none", grupo.dataset.grupoReloj !== marcado.value);
+            });
+            raiz.querySelectorAll("[data-ayuda]").forEach(function (ayuda) {
+                ayuda.classList.toggle("d-none", ayuda.dataset.ayuda !== marcado.value);
+            });
+        }
+        document.body.addEventListener("change", function (ev) {
+            if (ev.target.name === "modo" && ev.target.closest("#cortesCuerpo")) {
+                actualizarModoReloj(ev.target.closest("#cortesCuerpo"));
+            }
+        });
+        document.body.addEventListener("htmx:afterSettle", function () {
+            document.querySelectorAll("#cortesCuerpo").forEach(actualizarModoReloj);
+        });
+
         // El modal de cortes se refresca cada vez que se abre: su contenido
         // es una foto del momento en que se cargó la página y los cambios
         // desde los cards (fuente) o el botón de sugerencia lo dejaban viejo.

@@ -543,6 +543,7 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         context["sin_corte"] = station.detections.filter(corte__isnull=True).count()
         context["form_corte"] = CorteForm(station=station)
         context["fuentes_choices"] = FUENTES_FECHA
+        context["modos_reloj"] = CorreccionRelojForm.MODOS
         # T1: sugerencia "Aplicar al corte" cuando 2+ registros de un mismo
         # corte comparten una fuente puesta a mano y queda algo por aplicar
         context["sugerencias_corte"] = sugerencias_aplicar_al_corte(station)
@@ -986,7 +987,7 @@ def trabajador_resultados(request):
 
 # --- T1 Pieza 4: cortes de la estación (auto-asignación por rango) ----------
 
-from .forms import CorteForm, FuenteCorteForm, OffsetCorteForm  # noqa: E402
+from .forms import CorreccionRelojForm, CorteForm, FuenteCorteForm  # noqa: E402
 from .models import (  # noqa: E402
     Corte,
     FUENTES_FECHA,
@@ -1012,6 +1013,7 @@ def _render_cortes(
             "sin_corte": station.detections.filter(corte__isnull=True).count(),
             "form": form or CorteForm(station=station),
             "fuentes_choices": FUENTES_FECHA,
+            "modos_reloj": CorreccionRelojForm.MODOS,
             "editando_pk": editando_pk,
             "form_offset": form_offset,
             "form_fuente": form_fuente,
@@ -1102,25 +1104,26 @@ def corte_delete(request, pk, station_pk, corte_pk):
 @project_member_required()
 @require_POST
 def corte_offset(request, pk, station_pk, corte_pk):
-    """Fija (o limpia con ambas vacías) el offset de reloj de un corte.
+    """Corrección del reloj de un corte por wizard (T1/T2, diseño de Enil).
 
-    El offset se captura como par de referencia "la cámara decía X / la
-    hora real era Y"; soporta correcciones de años (p. ej. 2024→2026).
-    No destructivo: fecha_efectiva se calcula al vuelo, los EXIF intactos.
+    Tres modos (fecha / hora / anclaje) más quitar: todos terminan en el
+    mismo Corte.offset no destructivo — fecha_efectiva se calcula al
+    vuelo y los EXIF quedan intactos. La fecha del anclaje se compara
+    con el primer (despliegue) o último (recuperación) registro con
+    fecha del corte.
     """
     station = _estacion_con_acceso(request, pk, station_pk)
     corte = get_object_or_404(Corte, pk=corte_pk, station=station)
-    form = OffsetCorteForm(data=request.POST)
+    form = CorreccionRelojForm(corte=corte, data=request.POST)
 
     if form.is_valid():
-        calculado = form.offset_calculado
-        corte.offset = calculado if calculado is not None else timedelta(0)
+        corte.offset = form.offset_final
         corte.save()
         if request.headers.get("HX-Request"):
             response = _render_cortes(request, station)
             response["HX-Trigger"] = "cortes:changed"
             return response
-        messages.success(request, "Offset del corte actualizado.")
+        messages.success(request, "Corrección del reloj aplicada.")
         return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
     if request.headers.get("HX-Request"):

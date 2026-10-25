@@ -616,9 +616,10 @@ class OffsetYCorteTests(BaseConMiembro):
         reasignar_cortes(self.station)
         return deteccion
 
-    def test_offset_por_par_de_referencia(self):
+    def test_modo_fecha_por_par(self):
         # La cámara decía 2024-03-05 10:00, en realidad eran las 11:30
         response = self.client.post(self.url_offset, {
+            "modo": "fecha",
             "camara_decia": "2024-03-05T10:00",
             "hora_real": "2024-03-05T11:30",
         }, headers={"HX-Request": "true"})
@@ -626,29 +627,92 @@ class OffsetYCorteTests(BaseConMiembro):
         self.corte.refresh_from_db()
         self.assertEqual(self.corte.offset, td_cls(minutes=90))
 
-    def test_offset_soporta_correccion_de_anios(self):
+    def test_modo_fecha_soporta_correccion_de_anios(self):
         response = self.client.post(self.url_offset, {
+            "modo": "fecha",
             "camara_decia": "2024-03-05T10:00",
             "hora_real": "2026-03-05T10:00",
         }, headers={"HX-Request": "true"})
-        self.assertEqual(response.status_code, 200)
         self.corte.refresh_from_db()
         # 2024-03-05 → 2026-03-05: el 29-feb-2024 ya pasó, son 730 días
         self.assertEqual(self.corte.offset, td_cls(days=730))
         self.assertIn("730", self.corte.offset_descripcion)
 
-    def test_par_vacio_limpia_el_offset(self):
-        self.corte.offset = td_cls(hours=2)
-        self.corte.save()
-        self.client.post(self.url_offset, {}, headers={"HX-Request": "true"})
+    def test_modo_hora_con_signo(self):
+        self.client.post(self.url_offset, {
+            "modo": "hora", "cantidad": "-2", "unidad": "horas",
+        }, headers={"HX-Request": "true"})
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(hours=-2))
+        # y en minutos
+        self.client.post(self.url_offset, {
+            "modo": "hora", "cantidad": "30", "unidad": "minutos",
+        }, headers={"HX-Request": "true"})
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(minutes=30))
+
+    def test_modo_hora_sin_cantidad_rechazado(self):
+        response = self.client.post(self.url_offset, {
+            "modo": "hora", "unidad": "horas",
+        }, headers={"HX-Request": "true"})
+        self.assertContains(response, "cuánto sumar o restar", status_code=200)
         self.corte.refresh_from_db()
         self.assertEqual(self.corte.offset, td_cls(0))
 
-    def test_par_incompleto_rechazado(self):
-        response = self.client.post(self.url_offset, {
-            "camara_decia": "2024-03-05T10:00",
+    def test_anclaje_despliegue_se_ancla_al_primer_registro(self):
+        # registros del corte: 5-mar 10:00 y 7-mar 08:00 (capturados)
+        self.registro(2024, 3, 5, 10)
+        self.registro(2024, 3, 7, 8)
+        reasignar_cortes(self.station)
+        # la dejé funcionando realmente el 5-jun-2026 a las 09:00
+        self.client.post(self.url_offset, {
+            "modo": "anclaje", "tipo_anclaje": "despliegue",
+            "fecha_ancla": "2026-06-05T09:00",
         }, headers={"HX-Request": "true"})
-        self.assertContains(response, "Indica ambas fechas", status_code=200)
+        self.corte.refresh_from_db()
+        esperado = lima(2026, 6, 5, 9) - lima(2024, 3, 5, 10)
+        self.assertEqual(self.corte.offset, esperado)
+
+    def test_anclaje_recuperacion_se_ancla_al_ultimo_registro(self):
+        self.registro(2024, 3, 5, 10)
+        self.registro(2024, 3, 7, 8)
+        reasignar_cortes(self.station)
+        self.client.post(self.url_offset, {
+            "modo": "anclaje", "tipo_anclaje": "recuperacion",
+            "fecha_ancla": "2024, 4, 1T12:00".replace("2024, 4, 1", "2024-04-01"),
+        }, headers={"HX-Request": "true"})
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, lima(2024, 4, 1, 12) - lima(2024, 3, 7, 8))
+
+    def test_anclaje_sin_registros_con_fecha_rechazado(self):
+        response = self.client.post(self.url_offset, {
+            "modo": "anclaje", "tipo_anclaje": "despliegue",
+            "fecha_ancla": "2026-06-05T09:00",
+        }, headers={"HX-Request": "true"})
+        self.assertContains(response, "no tiene registros con fecha", status_code=200)
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(0))
+
+    def test_quitar_limpiar_el_offset(self):
+        self.corte.offset = td_cls(hours=2)
+        self.corte.save()
+        self.client.post(self.url_offset, {"modo": "quitar"}, headers={"HX-Request": "true"})
+        self.corte.refresh_from_db()
+        self.assertEqual(self.corte.offset, td_cls(0))
+
+    def test_correccion_que_resulta_cero_rechazada(self):
+        response = self.client.post(self.url_offset, {
+            "modo": "fecha",
+            "camara_decia": "2024-03-05T10:00",
+            "hora_real": "2024-03-05T10:00",
+        }, headers={"HX-Request": "true"})
+        self.assertContains(response, "resulta en cero", status_code=200)
+
+    def test_fecha_incompleta_rechazada(self):
+        response = self.client.post(self.url_offset, {
+            "modo": "fecha", "camara_decia": "2024-03-05T10:00",
+        }, headers={"HX-Request": "true"})
+        self.assertContains(response, "la fecha que decía la cámara", status_code=200)
         self.corte.refresh_from_db()
         self.assertEqual(self.corte.offset, td_cls(0))
 
@@ -657,6 +721,7 @@ class OffsetYCorteTests(BaseConMiembro):
         deteccion.refresh_from_db()
         self.assertEqual(deteccion.corte, self.corte)
         self.client.post(self.url_offset, {
+            "modo": "fecha",
             "camara_decia": "2024-03-06T10:00",
             "hora_real": "2026-03-06T10:00",
         }, headers={"HX-Request": "true"})

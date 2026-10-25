@@ -173,33 +173,86 @@ reasignan los registros por rango en el servidor y disparan
                                               title="Sumado a la fecha de captura de cada registro del corte">
                                             {{ corte.offset_descripcion }}
                                         </span>
+                                        <button type="submit" name="modo" value="quitar"
+                                                class="btn btn-sm btn-link p-0 text-decoration-none"
+                                                title="Deja el corte sin corrección (los EXIF nunca cambiaron)">
+                                            <small><i class="bi bi-x-circle"></i> Quitar corrección</small>
+                                        </button>
                                         {% endif %}
                                     </div>
-                                    <div class="row g-2">
+                                
+                                    {% with modo_activo=form_offset.modo.value|default:"fecha" primera=corte.registros.exclude.captured_at__isnull.first %}
+                                    <p class="small text-soft mb-2">
+                                        ¿El reloj de la cámara quedó mal? Corrige aquí: la
+                                        <strong>fecha efectiva</strong> se calcula para todo el corte
+                                        y los EXIF quedan intactos.
+                                    </p>
+                                    <div class="d-flex gap-3 mb-2 small" role="radiogroup" aria-label="Modo de corrección">
+                                        {% for valor, etiqueta in modos_reloj %}
+                                        <label class="form-check-label">
+                                            <input class="form-check-input mt-0 me-1" type="radio" name="modo"
+                                                   value="{{ valor }}" {% if modo_activo == valor %}checked{% endif %}>
+                                            {{ etiqueta }}
+                                        </label>
+                                        {% endfor %}
+                                    </div>
+                                
+                                    <small class="text-soft d-block mb-2">
+                                        <span data-ayuda="fecha">Cuando el calendario está mal (año, mes o día): la fecha que decía la cámara y la fecha real.</span>
+                                        <span data-ayuda="hora" class="d-none">Cuando solo la hora está corrida (p. ej. zona horaria): cuánto sumar o restar, con signo.</span>
+                                        <span data-ayuda="anclaje" class="d-none">Cuando todo está mal y solo recuerdas cuándo dejaste o recogiste la cámara: el resto se reconstruye con los intervalos entre registros.</span>
+                                    </small>
+                                
+                                    <div data-grupo-reloj="fecha" class="row g-2 mb-2 {% if modo_activo != 'fecha' %}d-none{% endif %}">
                                         <div class="col-6">
-                                            <label class="form-label small mb-1" for="off_cam_{{ corte.pk }}">La cámara decía</label>
-                                            <input type="datetime-local" class="form-control form-control-sm"
-                                                   id="off_cam_{{ corte.pk }}" name="camara_decia"
-                                                   value="{% if form_offset and editando_pk == corte.pk %}{{ form_offset.camara_decia.value|default:'' }}{% endif %}">
+                                            <label class="form-label small mb-1">La cámara decía</label>
+                                            <input type="datetime-local" class="form-control form-control-sm" name="camara_decia"
+                                                   value="{% if form_offset.camara_decia.value %}{{ form_offset.camara_decia.value|date:'Y-m-d\TH:i' }}{% elif primera %}{{ primera.captured_at|localtime|date:'Y-m-d\TH:i' }}{% endif %}">
                                         </div>
                                         <div class="col-6">
-                                            <label class="form-label small mb-1" for="off_real_{{ corte.pk }}">La hora real era</label>
-                                            <input type="datetime-local" class="form-control form-control-sm"
-                                                   id="off_real_{{ corte.pk }}" name="hora_real"
-                                                   value="{% if form_offset and editando_pk == corte.pk %}{{ form_offset.hora_real.value|default:'' }}{% endif %}">
+                                            <label class="form-label small mb-1">En realidad era</label>
+                                            <input type="datetime-local" class="form-control form-control-sm" name="hora_real"
+                                                   value="{% if form_offset.hora_real.value %}{{ form_offset.hora_real.value|date:'Y-m-d\TH:i' }}{% endif %}">
                                         </div>
                                     </div>
-                                    {% if form_offset and editando_pk == corte.pk and form_offset.errors %}
-                                    <div class="text-danger small mt-2">
+                                
+                                    <div data-grupo-reloj="hora" class="row g-2 mb-2 {% if modo_activo != 'hora' %}d-none{% endif %}">
+                                        <div class="col-7">
+                                            <label class="form-label small mb-1">Sumar / restar (con signo)</label>
+                                            <input type="number" class="form-control form-control-sm" name="cantidad"
+                                                   placeholder="-2 o +3" value="{{ form_offset.cantidad.value|default:'' }}">
+                                        </div>
+                                        <div class="col-5">
+                                            <label class="form-label small mb-1">Unidad</label>
+                                            <select class="form-select form-select-sm" name="unidad">
+                                                <option value="horas">horas</option>
+                                                <option value="minutos" {% if form_offset.unidad.value == "minutos" %}selected{% endif %}>minutos</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                
+                                    <div data-grupo-reloj="anclaje" class="mb-2 {% if modo_activo != 'anclaje' %}d-none{% endif %}">
+                                        <div class="d-flex gap-3 mb-2 small">
+                                            <label class="form-check-label"><input class="form-check-input mt-0 me-1" type="radio" name="tipo_anclaje" value="despliegue" {% if form_offset.tipo_anclaje.value != "recuperacion" %}checked{% endif %}>La dejé funcionando</label>
+                                            <label class="form-check-label"><input class="form-check-input mt-0 me-1" type="radio" name="tipo_anclaje" value="recuperacion" {% if form_offset.tipo_anclaje.value == "recuperacion" %}checked{% endif %}>La recuperé</label>
+                                        </div>
+                                        <label class="form-label small mb-1">¿Cuándo? (fecha y hora reales)</label>
+                                        <input type="datetime-local" class="form-control form-control-sm" name="fecha_ancla"
+                                               value="{% if form_offset.fecha_ancla.value %}{{ form_offset.fecha_ancla.value|date:'Y-m-d\TH:i' }}{% endif %}">
+                                        <small class="text-soft">Se ancla al {% if form_offset.tipo_anclaje.value == "recuperacion" %}último{% else %}primer{% endif %} registro del corte con fecha.</small>
+                                    </div>
+                                    {% endwith %}
+                                
+                                    {% if form_offset and form_offset.errors and form_offset.modo.value != "quitar" %}
+                                    <div class="text-danger small mt-1">
                                         {% for error in form_offset.non_field_errors %}<div>{{ error }}</div>{% endfor %}
                                     </div>
                                     {% endif %}
-                                    <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
-                                        <button type="submit" class="btn btn-sm btn-primary">Aplicar offset</button>
-                                        <small class="text-soft">
-                                            Vacías = quitar. Vale por años (2024→2026).
-                                            Fecha efectiva = captura + offset; los EXIF quedan intactos.
-                                        </small>
+                                
+                                    <div class="d-flex justify-content-end">
+                                        <button type="submit" class="btn btn-sm btn-primary">
+                                            <i class="bi bi-check2"></i> Aplicar corrección
+                                        </button>
                                     </div>
                                 </form>
                             </div>
