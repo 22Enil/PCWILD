@@ -671,6 +671,24 @@ class Corte(models.Model):
         return f"{self.name} ({self.station.name})"
 
     @property
+    def primer_registro(self):
+        """Primer registro del corte con fecha (anclaje por despliegue)."""
+        return (
+            self.registros.exclude(captured_at__isnull=True)
+            .order_by("captured_at")
+            .first()
+        )
+
+    @property
+    def ultimo_registro(self):
+        """Último registro del corte con fecha (anclaje por recuperación)."""
+        return (
+            self.registros.exclude(captured_at__isnull=True)
+            .order_by("captured_at")
+            .last()
+        )
+
+    @property
     def offset_descripcion(self):
         """Offset legible, p. ej. '+730 días 03:00' o '—' si es cero."""
         if not self.offset:

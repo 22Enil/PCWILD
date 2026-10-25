@@ -181,7 +181,7 @@ reasignan los registros por rango en el servidor y disparan
                                         {% endif %}
                                     </div>
                                 
-                                    {% with modo_activo=form_offset.modo.value|default:"fecha" primera=corte.registros.exclude.captured_at__isnull.first %}
+                                    {% with modo_activo=form_offset.modo.value|default:"fecha" primera=corte.primer_registro %}
                                     <p class="small text-soft mb-2">
                                         ¿El reloj de la cámara quedó mal? Corrige aquí: la
                                         <strong>fecha efectiva</strong> se calcula para todo el corte
