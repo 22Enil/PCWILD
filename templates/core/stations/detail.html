@@ -474,7 +474,7 @@
                 target: "#det-" + detectionId,
                 swap: "outerHTML",
                 values: { label_id: labelId },
-            });
+            }).then(refrescarBotonIA);  // un pendiente puede (des)aparecer
         }
 
         document.body.addEventListener("click", function (ev) {
@@ -519,7 +519,7 @@
                             page: page,
                             estado: estadoActual,
                         },
-                    });
+                    }).then(refrescarBotonIA);  // el conteo del botón cambia
                 } else {
                     enfocarSidebar(labelId);  // solo foco visual, no asigna
                 }
@@ -665,7 +665,9 @@
 
         // El botón vive fuera de la galería que el POST refresca: se
         // re-renderiza desde el servidor para que su conteo siempre sea
-        // la verdad de la base (lote y unitario).
+        // la verdad de la base — tras aceptar IA (lote/badge) y tras
+        // cualquier etiquetado (individual, lote, modal): des-etiquetar
+        // vuelve un registro pendiente y el botón debe reaparecer.
         function refrescarBotonIA() {
             htmx.ajax("GET", location.pathname + location.search, {
                 target: "#aceptarIAWrapper",
@@ -855,6 +857,7 @@
                 tarjeta.outerHTML = await respuesta.text();
                 refrescarUI();
             }
+            refrescarBotonIA();  // el conteo del botón cambia
         }
 
         document.getElementById("modalCerrar").addEventListener("click", cerrarModal);
