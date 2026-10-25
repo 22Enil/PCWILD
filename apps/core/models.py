@@ -811,6 +811,53 @@ class RecordMetadata(models.Model):
         return getattr(self, columna) if columna else None
 
 
+class Prediction(models.Model):
+    """Predicción de un modelo de IA sobre un registro (T2, acta 2026-10-24).
+
+    Un registro puede tener N predicciones (detector de vacío-objeto,
+    detector de personas/vehículos, clasificador de especies…): cada una
+    guarda su modelo+versión, etiqueta cruda, confianza y las cajas en
+    coordenadas NORMALIZADAS (0..1) para poder re-dibujarlas con Pillow
+    sin volver a correr el modelo. Reemplaza a label_ia/confidence como
+    verdad única.
+    """
+
+    detection = models.ForeignKey(
+        Detection, on_delete=models.CASCADE, related_name="predictions"
+    )
+    model_name = models.CharField(max_length=50)
+    model_version = models.CharField(max_length=20, blank=True, default="")
+    label = models.CharField(
+        max_length=100,
+        help_text="Etiqueta cruda del modelo (p. ej. 'persona', 'canis latrans')",
+    )
+    confidence = models.FloatField(
+        validators=[MinValueValidator(0.0), MaxValueValidator(1.0)],
+        help_text="Confianza del modelo (0.0 - 1.0)",
+    )
+    bboxes = models.JSONField(
+        default=list,
+        blank=True,
+        help_text='Lista de cajas normalizadas: [{"x":0.1,"y":0.2,"w":0.3,"h":0.4}]',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Predicción IA"
+        verbose_name_plural = "Predicciones IA"
+        indexes = [
+            models.Index(fields=["detection", "-created_at"]),
+            models.Index(fields=["model_name"]),
+        ]
+
+    def __str__(self):
+        return f"{self.label} ({self.confidence:.2f}) por {self.model_name}"
+
+    @property
+    def es_ultima_de_su_registro(self):
+        return self.detection.predictions.latest("created_at").pk == self.pk
+
+
 class ClassroomSession(models.Model):
     teacher = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE
