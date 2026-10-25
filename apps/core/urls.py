@@ -100,6 +100,21 @@ urlpatterns = [
         name="api-trabajador-resultados",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/prediccion.json",
+        views.prediccion_json,
+        name="prediccion-json",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/prediccion/imagen/",
+        views.prediccion_imagen,
+        name="prediccion-imagen",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/prediccion/guardar/",
+        views.prediccion_guardar,
+        name="prediccion-guardar",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/aceptar-sugerencias-ia/",
         views.aceptar_sugerencias_ia,
         name="aceptar-sugerencias-ia",

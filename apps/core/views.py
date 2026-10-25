@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import uuid
@@ -1267,6 +1268,113 @@ def aceptar_sugerencia(request, pk, station_pk, detection_id):
             },
         )
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+# --- T2 Pieza 7: "Ver predicción" ---------------------------------------------
+# La imagen con recuadros se dibuja BAJO DEMANDA con Pillow desde las
+# bboxes guardadas — el modelo nunca se vuelve a correr (acta). La copia
+# persistente vive en la estructura espejo .../records_ia/ y solo se
+# escribe con "Guardar"; sin guardar, nada toca disco.
+
+from django.core.files.base import ContentFile  # noqa: E402
+from django.core.files.storage import default_storage as _storage  # noqa: E402
+
+
+def _ruta_espejo_ia(detection):
+    """.../records/e12_abcd.jpg -> .../records_ia/e12_abcd.jpg"""
+    return detection.image.name.replace("/records/", "/records_ia/")
+
+
+def _dibujar_prediccion(detection):
+    """JPEG anotado (bytes en memoria) con las cajas de la sugerencia."""
+    from PIL import Image, ImageDraw
+
+    sugerencia = detection.sugerencia_ia
+    with Image.open(detection.image.path) as original:
+        imagen = original.convert("RGB")
+        if sugerencia and sugerencia.bboxes:
+            dibujo = ImageDraw.Draw(imagen)
+            ancho, alto = imagen.size
+            grosor = max(2, min(ancho, alto) // 300)
+            for caja in sugerencia.bboxes:
+                x = float(caja.get("x", 0)) * ancho
+                y = float(caja.get("y", 0)) * alto
+                w = float(caja.get("w", 0)) * ancho
+                h = float(caja.get("h", 0)) * alto
+                dibujo.rectangle([x, y, x + w, y + h], outline="#00E676", width=grosor)
+        buffer = io.BytesIO()
+        imagen.save(buffer, format="JPEG", quality=85)
+        return buffer.getvalue()
+
+
+def _prediccion_o_404(request, pk, station_pk, detection_id):
+    station = _estacion_con_acceso(request, pk, station_pk)
+    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+    if not detection.predictions.exists() or not detection.image:
+        return None, None, HttpResponse("Sin predicciones", status=404)
+    return station, detection, None
+
+
+@project_member_required()
+def prediccion_json(request, pk, station_pk, detection_id):
+    """Todas las predicciones del registro (auditoría de la cascada)."""
+    station, detection, error = _prediccion_o_404(request, pk, station_pk, detection_id)
+    if error:
+        return error
+
+    ruta_guardada = _ruta_espejo_ia(detection)
+    ya_guardada = _storage.exists(ruta_guardada)
+    return JsonResponse(
+        {
+            "archivo": detection.original_filename,
+            "sugerencia": (lambda s: {"label": s.label, "confianza": s.confidence})(
+                detection.sugerencia_ia
+            ),
+            "guardada": ya_guardada,
+            "guardada_url": _storage.url(ruta_guardada) if ya_guardada else None,
+            "predicciones": [
+                {
+                    "modelo": p.model_name,
+                    "version": p.model_version,
+                    "etiqueta": p.label,
+                    "confianza": p.confidence,
+                    "cajas": len(p.bboxes),
+                    "fecha": p.created_at.isoformat(),
+                }
+                for p in detection.predictions.order_by("created_at", "pk")
+            ],
+        }
+    )
+
+
+@project_member_required()
+def prediccion_imagen(request, pk, station_pk, detection_id):
+    """Imagen anotada: la copia guardada si existe; si no, dibujada al vuelo."""
+    station, detection, error = _prediccion_o_404(request, pk, station_pk, detection_id)
+    if error:
+        return error
+
+    ruta_guardada = _ruta_espejo_ia(detection)
+    if _storage.exists(ruta_guardada):
+        with _storage.open(ruta_guardada, "rb") as archivo:
+            return HttpResponse(archivo.read(), content_type="image/jpeg")
+    return HttpResponse(_dibujar_prediccion(detection), content_type="image/jpeg")
+
+
+@project_member_required()
+@require_POST
+def prediccion_guardar(request, pk, station_pk, detection_id):
+    """Guarda la copia anotada en .../records_ia/ (estructura espejo)."""
+    station, detection, error = _prediccion_o_404(request, pk, station_pk, detection_id)
+    if error:
+        return error
+
+    ruta_guardada = _ruta_espejo_ia(detection)
+    contenido = _dibujar_prediccion(detection)
+    if _storage.exists(ruta_guardada):
+        _storage.delete(ruta_guardada)
+    _storage.save(ruta_guardada, ContentFile(contenido))
+    return JsonResponse({"guardada": True, "url": _storage.url(ruta_guardada)})
 
 
 def _render_cola(request, station):

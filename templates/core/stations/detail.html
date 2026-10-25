@@ -314,6 +314,39 @@
     </div>
 </div>
 
+<!-- Modal "Ver predicción" (T2 Pieza 7): imagen anotada dibujada bajo
+     demanda desde las bboxes guardadas (sin re-analizar), lista completa
+     de predicciones del registro y guardar/descargar de la copia espejo. -->
+<div class="modal fade" id="modalPrediccion" tabindex="-1" aria-labelledby="tituloModalPrediccion" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="tituloModalPrediccion">
+                    <i class="bi bi-eye"></i> Predicción IA — <span id="predArchivo"></span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="text-center bg-body-tertiary rounded p-2 mb-3">
+                    <img id="predImagen" alt="Registro con cajas de la predicción"
+                         class="img-fluid" style="max-height: 60vh; object-fit: contain;">
+                </div>
+                <h6 class="small text-soft mb-1">Cadena de modelos (la última es la sugerencia):</h6>
+                <ul class="list-group list-group-flush small" id="predLista"></ul>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+                <button type="button" class="btn btn-outline-primary d-none" id="predDescargar">
+                    <i class="bi bi-download"></i> Descargar
+                </button>
+                <button type="button" class="btn btn-primary" id="predGuardar">
+                    <i class="bi bi-save"></i> Guardar copia
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Modal de pantalla completa (F2.5 Pieza D). El fondo se recorta para
      dejar paso al sidebar propio del modo pantalla completa. -->
 <div id="modalPantalla" class="modal-pantalla d-none" aria-hidden="true">
@@ -488,6 +521,14 @@
             if (badgeIA) {
                 ev.stopPropagation();
                 aceptarUna(badgeIA.dataset.id);
+                return;
+            }
+
+            // Botón "Ver predicción" (T2): abre su modal, no selecciona
+            const btnPred = ev.target.closest(".btn-ver-prediccion");
+            if (btnPred) {
+                ev.stopPropagation();
+                abrirPrediccion(btnPred.dataset.id);
                 return;
             }
 
@@ -909,6 +950,66 @@
                 setTimeout(() => asignarDesdeModal(siguiente), 700)
             );
         });
+
+        // --- "Ver predicción" (T2 Pieza 7) ---
+        const basePred = "{% url 'core:prediccion-json' trap_project.pk station.pk 0 %}".replace("/0/prediccion.json", "/__ID__/prediccion.json");
+        const urlPred = (id) => basePred.replace("__ID__", id);
+
+        async function abrirPrediccion(id) {
+            const respuesta = await fetch(urlPred(id), { credentials: "same-origin" });
+            if (!respuesta.ok) return;
+            const datos = await respuesta.json();
+
+            document.getElementById("predArchivo").textContent = datos.archivo || "—";
+            document.getElementById("predImagen").src =
+                urlPred(id).replace("prediccion.json", "prediccion/imagen/") +
+                "?t=" + Date.now();
+
+            const lista = document.getElementById("predLista");
+            lista.innerHTML = "";
+            datos.predicciones.forEach(function (p, i) {
+                const item = document.createElement("li");
+                item.className = "list-group-item px-0 d-flex justify-content-between" +
+                    (i === datos.predicciones.length - 1 ? " fw-bold" : "");
+                item.innerHTML = "<span>" + p.modelo + (p.version ? " · " + p.version : "") +
+                    "</span><span>" + p.etiqueta + " · " +
+                    Math.round(p.confianza * 100) + "% · " + p.cajas + " caja(s)</span>";
+                lista.appendChild(item);
+            });
+
+            const descargar = document.getElementById("predDescargar");
+            const guardar = document.getElementById("predGuardar");
+            function habilitarDescarga(url) {
+                descargar.classList.remove("d-none");
+                descargar.onclick = function () { window.open(url, "_blank"); };
+            }
+            if (datos.guardada) {
+                habilitarDescarga(datos.guardada_url);
+                guardar.classList.add("d-none");
+            } else {
+                descargar.classList.add("d-none");
+                guardar.classList.remove("d-none");
+                guardar.onclick = async function () {
+                    const res = await fetch(urlPred(id).replace("prediccion.json", "prediccion/guardar/"), {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: {
+                            "X-CSRFToken": document.querySelector('meta[name="csrf-token"]').content,
+                            "HX-Request": "true",
+                        },
+                    });
+                    if (!res.ok) return;
+                    const guardado = await res.json();
+                    guardar.classList.add("d-none");
+                    habilitarDescarga(guardado.url);
+                    document.getElementById("predImagen").src =
+                        urlPred(id).replace("prediccion.json", "prediccion/imagen/") +
+                        "&t=" + Date.now();
+                };
+            }
+
+            bootstrap.Modal.getOrCreateInstance(document.getElementById("modalPrediccion")).show();
+        }
 
         // --- Lupa (Pieza C): puerto del zoom-lens de projectCWL, con
         // eventos delegados en document para sobrevivir a los swaps.

@@ -98,6 +98,12 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                     IA ✓</button>
                 {% endif %}
                 {% endwith %}
+                {% if detection.sugerencia_ia %}
+                <button type="button" class="btn btn-sm btn-outline-secondary btn-ver-prediccion flex-shrink-0"
+                        data-id="{{ detection.pk }}" title="Ver predicción (cajas de la IA)">
+                    <i class="bi bi-eye"></i>
+                </button>
+                {% endif %}
                 <button type="button" class="btn btn-sm btn-outline-primary btn-abrir-modal flex-shrink-0"
                         data-id="{{ detection.pk }}" title="Pantalla completa">
                     <i class="bi bi-arrows-fullscreen"></i>

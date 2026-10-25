@@ -2,6 +2,7 @@
 
 Pieza 1: modelo Prediction (1:N con el registro, bboxes normalizadas).
 """
+import io
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -567,3 +568,93 @@ class AceptarSugerenciaIATests(BaseConMiembro):
     def test_sin_ids_da_400(self):
         response = self.client.post(self.url_lote, {"detection_ids": ""})
         self.assertEqual(response.status_code, 400)
+
+
+# --- Pieza 7: "Ver predicción" -------------------------------------------------
+
+from django.core.files.storage import default_storage
+from django.core.files.uploadedfile import SimpleUploadedFile as _SUF
+from PIL import Image as _PILImage
+
+
+class VerPrediccionTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="VerPred", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        media_temp = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=media_temp)
+        self.override.enable()
+        buffer = io.BytesIO()
+        _PILImage.new("RGB", (300, 200), (30, 90, 40)).save(buffer, format="JPEG")
+        archivo = _SUF("cam_0001.jpg", buffer.getvalue(), content_type="image/jpeg")
+        self.detection = self.station.detections.create(image=archivo)
+        crear_prediction(
+            self.detection, label="persona", confidence=0.91,
+            bboxes=[{"x": 0.2, "y": 0.2, "w": 0.4, "h": 0.5}],
+        )
+
+    def tearDown(self):
+        self.override.disable()
+        super().tearDown()
+
+    def url(self, sufijo, detection_id=None):
+        return reverse(
+            f"core:prediccion-{sufijo}",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": detection_id or self.detection.pk,
+            },
+        )
+
+    def test_json_lista_toda_la_cadena(self):
+        response = self.client.get(self.url("json"))
+        datos = response.json()
+        self.assertEqual(datos["archivo"], "cam_0001.jpg")
+        self.assertEqual(datos["sugerencia"]["label"], "persona")
+        self.assertEqual(len(datos["predicciones"]), 1)
+        self.assertFalse(datos["guardada"])
+
+    def test_imagen_se_dibuja_bajo_demanda_con_las_cajas(self):
+        response = self.client.get(self.url("imagen"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        # misma dimensión que la original, con contenido anotado
+        con_cajas = _PILImage.open(io.BytesIO(response.content))
+        self.assertEqual(con_cajas.size, (300, 200))
+
+    def test_guardar_escribe_el_espejo_y_luego_se_carga_directo(self):
+        response = self.client.post(self.url("guardar"))
+        datos = response.json()
+        self.assertTrue(datos["guardada"])
+        ruta_espejo = self.detection.image.name.replace("/records/", "/records_ia/")
+        self.assertTrue(default_storage.exists(ruta_espejo))
+
+        # el json ahora reporta copia guardada y la imagen la sirve directa
+        datos_json = self.client.get(self.url("json")).json()
+        self.assertTrue(datos_json["guardada"])
+        self.assertIn("/records_ia/", datos_json["guardada_url"])
+        imagen = self.client.get(self.url("imagen"))
+        with default_storage.open(ruta_espejo, "rb") as archivo:
+            self.assertEqual(imagen.content, archivo.read())
+
+    def test_sin_predicciones_da_404(self):
+        buffer = io.BytesIO()
+        _PILImage.new("RGB", (60, 40)).save(buffer, format="JPEG")
+        otra = self.station.detections.create(
+            image=_SUF("vacia.jpg", buffer.getvalue(), content_type="image/jpeg")
+        )
+        response = self.client.get(self.url("json", detection_id=otra.pk))
+        self.assertEqual(response.status_code, 404)
+
+    def test_tarjeta_lleva_boton_ojo_solo_con_sugerencia(self):
+        url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+        response = self.client.get(url_detalle)
+        self.assertContains(response, "btn-ver-prediccion")
