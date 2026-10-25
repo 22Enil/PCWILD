@@ -97,23 +97,27 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                     IA ✓</button>
                 {% endif %}
                 {% endwith %}
-                {% if detection.sugerencia_ia %}
-                <button type="button" class="btn btn-sm btn-outline-secondary btn-ver-prediccion flex-shrink-0"
-                        data-id="{{ detection.pk }}" title="Ver predicción (cajas de la IA)">
-                    <i class="bi bi-eye"></i>
-                </button>
-                {% endif %}
-                <button type="button" class="btn btn-sm btn-outline-primary btn-abrir-modal flex-shrink-0"
-                        data-id="{{ detection.pk }}" title="Pantalla completa">
-                    <i class="bi bi-arrows-fullscreen"></i>
-                </button>
             </div>
-            <div class="d-flex justify-content-between align-items-center gap-2 mt-1">
+            <div class="d-flex align-items-center gap-2 mt-1">
                 <span class="chip-corte"
                       title="{% if detection.corte %}Corte «{{ detection.corte.name }}»{% if detection.corte.offset %} · offset {{ detection.corte.offset_descripcion }} · fecha efectiva: {{ detection.fecha_efectiva|date:'d M Y H:i' }}{% endif %}{% else %}Fuera de toda ventana de corte (el registro sigue visible){% endif %}">
                     {{ detection.corte.name|default:"Sin corte" }}
                 </span>
-                <span class="seleccion-dot" aria-hidden="true"><i class="bi bi-check"></i></span>
+                <span class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
+                    <span class="d-flex align-items-center gap-1">
+                        {% if detection.sugerencia_ia %}
+                        <button type="button" class="btn btn-sm btn-outline-secondary p-1 btn-ver-prediccion"
+                                data-id="{{ detection.pk }}" title="Ver predicción (cajas de la IA)">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                        {% endif %}
+                        <button type="button" class="btn btn-sm btn-outline-secondary p-1 btn-abrir-modal"
+                                data-id="{{ detection.pk }}" title="Pantalla completa">
+                            <i class="bi bi-arrows-fullscreen"></i>
+                        </button>
+                    </span>
+                    <span class="seleccion-dot" aria-hidden="true"><i class="bi bi-check"></i></span>
+                </span>
             </div>
         </div>
     </div>
