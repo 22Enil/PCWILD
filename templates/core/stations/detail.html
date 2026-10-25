@@ -116,6 +116,7 @@
                                 Seleccionar página
                             </label>
                         </div>
+                        <span id="aceptarIAWrapper">
                         {% if sugeribles_pagina %}
                         <button type="button" class="btn btn-primary btn-sm" id="btnAceptarIA"
                                 title="Acepta la sugerencia IA de los pendientes de esta página">
@@ -123,6 +124,7 @@
                             <span class="badge text-bg-light">{{ sugeribles_pagina }}</span>
                         </button>
                         {% endif %}
+                        </span>
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-toggle="modal"
                                 data-bs-target="#modalEtiquetas" title="Agregar especies del catálogo global">
                             <i class="bi bi-tags"></i> Etiquetas
@@ -658,10 +660,23 @@
                 target: "#det-" + id,
                 swap: "outerHTML",
                 values: {},
+            }).then(refrescarBotonIA);
+        }
+
+        // El botón vive fuera de la galería que el POST refresca: se
+        // re-renderiza desde el servidor para que su conteo siempre sea
+        // la verdad de la base (lote y unitario).
+        function refrescarBotonIA() {
+            htmx.ajax("GET", location.pathname + location.search, {
+                target: "#aceptarIAWrapper",
+                swap: "outerHTML",
+                select: "#aceptarIAWrapper",
             });
         }
 
         document.getElementById("btnAceptarIA")?.addEventListener("click", aceptarLote);
+
+        document.body.addEventListener("ia:aceptada", refrescarBotonIA);
 
         const toastIA = Swal.mixin({
             toast: true, position: "top-end", showConfirmButton: false, timer: 4000,

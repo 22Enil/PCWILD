@@ -386,6 +386,15 @@ class SugerenciaIATests(BaseConMiembro):
         self.assertEqual(sugerencia["label"], "canis latrans")
         self.assertEqual(sugerencia["confianza"], 0.87)
 
+    def test_boton_aceptar_ia_con_wrapper_para_refresco(self):
+        """El botón vive fuera de la galería: su wrapper es el ancla que
+        permite refrescarlo tras cada aceptación (lote o unitario)."""
+        self.registro_con_prediccion("persona", 0.9)
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, 'id="aceptarIAWrapper"')
+        self.assertContains(response, "btnAceptarIA")
+        self.assertContains(response, "Aceptar IA")
+
     def test_tira_de_cola_muestra_pendientes(self):
         job = self.station.detection_jobs.create()
         job.detections.set([Detection.objects.create(station=self.station)])
