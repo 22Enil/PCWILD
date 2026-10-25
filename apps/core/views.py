@@ -559,6 +559,7 @@ def detection_upload(request, pk, station_pk):
     errores = []
     aceptadas = 0
     pendientes = 0
+    registros_nuevos = []
     for archivo in archivos:
         error = validar_registro_imagen(archivo)
         if error:
@@ -570,7 +571,14 @@ def detection_upload(request, pk, station_pk):
         metadata = registrar_metadatos(detection)
         if metadata.estado == "pendiente":
             pendientes += 1
+        registros_nuevos.append(detection)
         aceptadas += 1
+
+    # T2: la cola nace con la subida (si el proyecto usa IA) — el
+    # usuario sube y se va; el trabajador la toma cuando esté encendido.
+    if registros_nuevos and station.project.use_ai:
+        trabajo = station.detection_jobs.create()
+        trabajo.detections.set(registros_nuevos)
 
     if aceptadas:
         mensaje = f"Se subieron {aceptadas} registro{'s' if aceptadas != 1 else ''}."

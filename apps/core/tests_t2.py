@@ -8,7 +8,10 @@ from django.core.exceptions import ValidationError
 from django.db import models as db_models
 from django.utils import timezone
 
-from .models import Detection, Prediction, Station, TrapProject
+from unittest.mock import patch
+
+from .exif import ExiftoolError
+from .models import Detection, DetectionJob, Prediction, Station, TrapProject
 from .tests_projects import BaseConMiembro
 
 
@@ -78,3 +81,62 @@ class PredictionModeloTests(BaseConMiembro):
         crear_prediction(self.detection)
         self.detection.delete()
         self.assertEqual(Prediction.objects.count(), 0)
+
+
+# --- Pieza 2: la cola nace con la subida --------------------------------------
+
+import tempfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django.urls import reverse
+
+from .models import DetectionJob
+from .tests_projects import imagen_png
+
+
+class ColaNaceConLaSubidaTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConCola", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_subida = reverse(
+            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def subir(self):
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            return self.client.post(
+                self.url_subida,
+                {"imagenes": [imagen_png("cam1_0001.jpg"), imagen_png("cam1_0002.jpg")]},
+                follow=True,
+            )
+
+    def test_subida_con_ia_crea_trabajo_pendiente_con_los_registros(self):
+        with patch("apps.core.exif.extraer_fechas", side_effect=ExiftoolError("x")):
+            self.subir()
+        self.assertEqual(self.station.detections.count(), 2)
+        trabajo = DetectionJob.objects.get(station=self.station)
+        self.assertEqual(trabajo.estado, "pendiente")
+        self.assertEqual(trabajo.detections.count(), 2)
+        self.assertEqual(trabajo.intentos, 0)
+        self.assertIsNone(trabajo.started_at)
+
+    def test_subida_sin_ia_no_crea_trabajo(self):
+        self.trap.use_ai = False
+        self.trap.save()
+        with patch("apps.core.exif.extraer_fechas", side_effect=ExiftoolError("x")):
+            self.subir()
+        self.assertEqual(DetectionJob.objects.filter(station=self.station).count(), 0)
+
+    def test_subida_rechazada_no_crea_trabajo(self):
+        falso = SimpleUploadedFile("video.mp4", b"no-imagen", content_type="video/mp4")
+        response = self.client.post(self.url_subida, {"imagenes": [falso]}, follow=True)
+        self.assertContains(response, "Fase 3")
+        self.assertEqual(DetectionJob.objects.count(), 0)

@@ -858,6 +858,47 @@ class Prediction(models.Model):
         return self.detection.predictions.latest("created_at").pk == self.pk
 
 
+class DetectionJob(models.Model):
+    """Trabajo de análisis IA para un lote de registros (T2, acta 2026-10-24).
+
+    Nace automáticamente al subir registros cuando el proyecto usa IA:
+    el usuario sube y se va; el trabajador (proceso aparte que Enil
+    enciende) consulta la cola por HTTP y procesa de a un registro por
+    vez. Las vistas JAMÁS ejecutan detección (frontera del acta
+    2026-10-14 #4). El estado es del lote; en un reintento el trabajador
+    salta los registros que ya tienen predicción.
+    """
+
+    ESTADO_CHOICES = [
+        ("pendiente", "Pendiente"),
+        ("procesando", "Procesando"),
+        ("hecho", "Hecho"),
+        ("error", "Error"),
+    ]
+
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="detection_jobs"
+    )
+    detections = models.ManyToManyField(Detection, related_name="jobs")
+    estado = models.CharField(
+        max_length=10, choices=ESTADO_CHOICES, default="pendiente"
+    )
+    intentos = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Trabajo de detección"
+        verbose_name_plural = "Trabajos de detección"
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["estado", "created_at"])]
+
+    def __str__(self):
+        return f"Trabajo {self.pk} ({self.get_estado_display()}) — {self.station.name}"
+
+
 class ClassroomSession(models.Model):
     teacher = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE
