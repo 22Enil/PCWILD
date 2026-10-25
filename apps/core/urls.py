@@ -100,6 +100,11 @@ urlpatterns = [
         name="api-trabajador-resultados",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/cola/reintentar/",
+        views.cola_reintentar,
+        name="cola-reintentar",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones.json",
         views.stations_json,
         name="stations-json",

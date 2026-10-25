@@ -610,6 +610,20 @@ class Detection(models.Model):
             return None
 
     @property
+    def sugerencia_ia(self):
+        """Predicción final de la cascada (la más reciente) o None.
+
+        Con la cascada vacío→persona→especie, la última predicción creada
+        ES la determinante. Las vistas hacen prefetch con to_attr
+        "predicciones_ordenadas" para que la galería no dispare una
+        consulta por tarjeta.
+        """
+        ordenadas = getattr(self, "predicciones_ordenadas", None)
+        if ordenadas is not None:
+            return ordenadas[0] if ordenadas else None
+        return self.predictions.order_by("-created_at", "-pk").first()
+
+    @property
     def fecha_efectiva(self):
         """captured_at + offset del reloj del corte (T1).
 

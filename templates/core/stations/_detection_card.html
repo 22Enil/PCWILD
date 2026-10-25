@@ -85,6 +85,17 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                         Pendiente
                     {% endif %}
                 </span>
+                {% with sugerencia=detection.sugerencia_ia %}
+                {% if sugerencia and not detection.is_validated %}
+                <span class="badge text-bg-primary text-truncate sugerencia-badge flex-shrink-0"
+                      title="Sugerencia IA: {{ sugerencia.label }} ({{ sugerencia.confidence|floatformat:2 }}) por {{ sugerencia.model_name }}{{ sugerencia.model_version|default:'' }}">
+                    IA: {{ sugerencia.label }} {% widthratio sugerencia.confidence 1 100 %}%
+                </span>
+                {% elif sugerencia and detection.is_validated %}
+                <span class="badge text-bg-secondary sugerencia-badge flex-shrink-0"
+                      title="Sugerencia IA ya atendida ({{ sugerencia.label }})">IA ✓</span>
+                {% endif %}
+                {% endwith %}
                 <button type="button" class="btn btn-sm btn-outline-primary btn-abrir-modal flex-shrink-0"
                         data-id="{{ detection.pk }}" title="Pantalla completa">
                     <i class="bi bi-arrows-fullscreen"></i>

@@ -1,0 +1,27 @@
+{% load static %}
+{% comment %}
+Parcial de la tira de cola de IA (T2 Pieza 5). El wrapper colaIA vive
+DENTRO del parcial (lección del ancla): el reintento re-renderiza solo
+esta tira. Los estados salen de la base; si no hay trabajos, no se ve.
+{% endcomment %}
+
+<span class="small text-soft d-inline-flex align-items-center gap-2 ms-2" id="colaIA">
+    {% if total %}
+        <i class="bi bi-cpu" aria-hidden="true"></i> IA:
+        {% if procesando %}
+            {{ procesando }} en proceso
+        {% elif pendientes %}
+            {{ pendientes }} pendiente{{ pendientes|pluralize }}
+        {% else %}
+            al día
+        {% endif %}
+        {% if errores %}
+        <button type="button" class="btn btn-sm btn-outline-warning py-0"
+                hx-post="{% url 'core:cola-reintentar' trap_project.pk station.pk %}"
+                hx-target="#colaIA" hx-swap="outerHTML"
+                title="Los trabajos con error vuelven a la cola">
+            Reintentar {{ errores }}
+        </button>
+        {% endif %}
+    {% endif %}
+</span>

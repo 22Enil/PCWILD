@@ -106,6 +106,7 @@
                             <a href="?estado=pendientes" class="btn btn-outline-secondary {% if estado == 'pendientes' %}active{% endif %}">Pendientes</a>
                             <a href="?estado=validados" class="btn btn-outline-secondary {% if estado == 'validados' %}active{% endif %}">Validados</a>
                         </div>
+                        {% include "core/stations/_cola_ia.html" %}
                     </div>
                     <div class="d-flex gap-2 align-items-center">
                         <div class="form-check mb-0 d-none" id="checkPaginaWrapper">
@@ -319,6 +320,7 @@
         <div class="modal-pie">
             <div id="modalArchivo" class="small mb-1"></div>
             <span id="modalBadge" class="badge detection-badge bg-secondary" data-label-id="none"></span>
+            <span id="modalSugerencia" class="badge text-bg-primary d-none"></span>
             <div id="modalContador" class="small mt-1" style="color: rgba(255,255,255,0.75)"></div>
         </div>
     </div>
@@ -661,6 +663,14 @@
             badge.textContent = registro.label
                 ? registro.label + (registro.validado ? " ✓" : "")
                 : "Pendiente";
+            const sugerencia = document.getElementById("modalSugerencia");
+            if (registro.sugerencia) {
+                sugerencia.classList.remove("d-none");
+                sugerencia.textContent = "IA: " + registro.sugerencia.label +
+                    " " + Math.round(registro.sugerencia.confianza * 100) + "%";
+            } else {
+                sugerencia.classList.add("d-none");
+            }
             const global = paginaModal.start_index + indiceModal;
             document.getElementById("modalContador").textContent =
                 global + " de " + paginaModal.count;

@@ -8,7 +8,7 @@ from django.contrib import messages
 from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.core.paginator import Paginator
 from django.db.models import Count
@@ -460,6 +460,30 @@ def _estacion_con_acceso(request, pk, station_pk):
     return get_object_or_404(Station, pk=station_pk, project=trap)
 
 
+def _detections_con_sugerencia(station):
+    """Galería: tarjetas con etiqueta, corte, metadatos y predicciones
+    precargadas (la sugerencia IA sin consultas extra por tarjeta)."""
+    return station.detections.select_related(
+        "label", "corte", "metadata"
+    ).prefetch_related(
+        Prefetch(
+            "predictions",
+            queryset=Prediction.objects.order_by("-created_at", "-pk"),
+            to_attr="predicciones_ordenadas",
+        )
+    ).order_by("-created_at", "-pk")
+
+
+def _contexto_cola(station):
+    """Conteo de trabajos de IA por estado para la tira de la cola."""
+    return station.detection_jobs.aggregate(
+        total=Count("pk"),
+        pendientes=Count("pk", filter=Q(estado="pendiente")),
+        procesando=Count("pk", filter=Q(estado="procesando")),
+        errores=Count("pk", filter=Q(estado="error")),
+    )
+
+
 class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailView):
     """Página de una estación: datos, subida de registros y galería.
 
@@ -486,9 +510,7 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
             estado = "todos"
         # "-pk" desempata created_at idénticos (tanda subida en el mismo
         # milisegundo): sin él, la paginación no es determinista.
-        detections = station.detections.select_related(
-            "label", "corte", "metadata"
-        ).order_by("-created_at", "-pk")
+        detections = _detections_con_sugerencia(station)
         if estado == "pendientes":
             detections = detections.filter(is_validated=False)
         elif estado == "validados":
@@ -523,6 +545,7 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         # T1: sugerencia "Aplicar al corte" cuando 2+ registros de un mismo
         # corte comparten una fuente puesta a mano y queda algo por aplicar
         context["sugerencias_corte"] = sugerencias_aplicar_al_corte(station)
+        context.update(_contexto_cola(station))
 
         # F2.5: etiquetas del proyecto (sidebar) y especies del catálogo
         # global aún no elegidas (selector).
@@ -758,9 +781,7 @@ def bulk_assign_label(request, pk, station_pk):
     if request.headers.get("HX-Request"):
         page = request.POST.get("page") or "1"
         estado = request.POST.get("estado", "todos")
-        queryset = station.detections.select_related(
-            "label", "corte", "metadata"
-        ).order_by("-created_at", "-pk")
+        queryset = _detections_con_sugerencia(station)
         if estado == "pendientes":
             queryset = queryset.filter(is_validated=False)
         elif estado == "validados":
@@ -1136,6 +1157,31 @@ def corte_fuente(request, pk, station_pk, corte_pk):
     return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
 
+def _render_cola(request, station):
+    return render(
+        request,
+        "core/stations/_cola_ia.html",
+        {
+            "station": station,
+            "trap_project": station.project,
+            "project": getattr(request, "project", None),
+            **_contexto_cola(station),
+        },
+    )
+
+
+@project_member_required()
+@require_POST
+def cola_reintentar(request, pk, station_pk):
+    """Trabajos de IA con error vuelven a la cola (reintento, T2)."""
+    station = _estacion_con_acceso(request, pk, station_pk)
+    station.detection_jobs.filter(estado="error").update(estado="pendiente", error="")
+
+    if request.headers.get("HX-Request"):
+        return _render_cola(request, station)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
 @project_member_required()
 def station_records_json(request, pk, station_pk):
     """Página de registros en JSON para el modal de pantalla completa (F2.5 D).
@@ -1145,7 +1191,7 @@ def station_records_json(request, pk, station_pk):
     """
     station = _estacion_con_acceso(request, pk, station_pk)
     estado = request.GET.get("estado", "todos")
-    queryset = station.detections.order_by("-created_at", "-pk")
+    queryset = _detections_con_sugerencia(station)
     if estado == "pendientes":
         queryset = queryset.filter(is_validated=False)
     elif estado == "validados":
@@ -1164,6 +1210,10 @@ def station_records_json(request, pk, station_pk):
                 else (d.label_ia or None)
             ),
             "validado": d.is_validated,
+            "sugerencia": (
+                {"label": s.label, "confianza": s.confidence}
+                if (s := d.sugerencia_ia) is not None else None
+            ),
         }
         for d in page.object_list
     ]

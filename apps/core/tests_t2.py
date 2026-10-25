@@ -316,3 +316,93 @@ class EndpointsTrabajadorTests(BaseConMiembro):
         self.post_json(self.url_resultados, cuerpo)
         response = self.post_json(self.url_resultados, cuerpo)
         self.assertEqual(response.status_code, 409)
+
+
+# --- Pieza 5: badge "Sugerencia IA" + estados de cola -------------------------
+
+from .models import DetectionJob
+
+
+class SugerenciaIATests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="BadgeIA", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def registro_con_prediccion(self, etiqueta="persona", confianza=0.91, validar=False):
+        deteccion = Detection.objects.create(station=self.station)
+        crear_prediction(deteccion, label=etiqueta, confidence=confianza)
+        if validar:
+            deteccion.label = None  # validado con etiqueta aparte en tests de F2.5
+        return deteccion
+
+    def test_sugerencia_ia_devuelve_la_mas_reciente(self):
+        deteccion = Detection.objects.create(station=self.station)
+        vieja = crear_prediction(deteccion, label="objeto", confidence=0.5)
+        nueva = crear_prediction(deteccion, label="persona", confidence=0.9)
+        Prediction.objects.filter(pk=vieja.pk).update(
+            created_at=timezone.now() - timedelta(minutes=5)
+        )
+        Prediction.objects.filter(pk=nueva.pk).update(created_at=timezone.now())
+        self.assertEqual(deteccion.sugerencia_ia.label, "persona")
+
+    def test_tarjeta_muestra_badge_azul_con_porcentaje(self):
+        self.registro_con_prediccion("persona", 0.91)
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "sugerencia-badge")
+        self.assertContains(response, "IA: persona 91%")
+
+    def test_tarjeta_sin_predicciones_no_muestra_badge(self):
+        Detection.objects.create(station=self.station)
+        response = self.client.get(self.url_detalle)
+        # (el JS de la página contiene "IA: " por el modal; el badge es el
+        # marcador confiable de presencia/ausencia)
+        self.assertNotContains(response, "sugerencia-badge")
+
+    def test_registro_validado_muestra_badge_gris_atendido(self):
+        deteccion = self.registro_con_prediccion("persona", 0.91)
+        deteccion.is_validated = True
+        deteccion.save()
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "IA ✓")
+        self.assertNotContains(response, "IA: persona 91%")
+
+    def test_json_del_modal_lleva_la_sugerencia(self):
+        self.registro_con_prediccion("canis latrans", 0.87)
+        url = reverse(
+            "core:station-records-json",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+        response = self.client.get(url)
+        sugerencia = response.json()["registros"][0]["sugerencia"]
+        self.assertEqual(sugerencia["label"], "canis latrans")
+        self.assertEqual(sugerencia["confianza"], 0.87)
+
+    def test_tira_de_cola_muestra_pendientes(self):
+        job = self.station.detection_jobs.create()
+        job.detections.set([Detection.objects.create(station=self.station)])
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "1 pendiente")
+        self.assertContains(response, "id=\"colaIA\"")
+
+    def test_reintentar_devuelve_errores_a_pendiente(self):
+        trabajo = self.station.detection_jobs.create(estado="error", error="sin memoria")
+        url = reverse(
+            "core:cola-reintentar",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+        response = self.client.post(url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 200)
+        trabajo.refresh_from_db()
+        self.assertEqual(trabajo.estado, "pendiente")
+        self.assertEqual(trabajo.error, "")
+        # el botón de reintentar ya no aparece (no quedan errores)
+        self.assertNotContains(response, "Reintentar")
