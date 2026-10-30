@@ -966,6 +966,15 @@ class Prediction(models.Model):
         blank=True,
         help_text='Lista de cajas normalizadas: [{"x":0.1,"y":0.2,"w":0.3,"h":0.4}]',
     )
+    # T3: detalle por fotograma de la película muestreada (solo videos).
+    # Guarda qué detectó la IA en CADA fotograma con detecciones para
+    # poder refinar la regla de agregación (n-de-m, votación) SIN
+    # volver a correr los modelos (acuerdo 2026-10-25).
+    detalle = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='{"modo": "1s", "fotogramas": [{"seg": 3, "detecciones": [...]}]}',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

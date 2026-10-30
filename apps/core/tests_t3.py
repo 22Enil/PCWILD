@@ -1,5 +1,6 @@
 """Tests de T3 (F3): video — subida, conversión, reproducción, muestreo."""
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -240,3 +241,71 @@ class ConfigMuestreoTests(BaseConMiembro):
                 url, HTTP_AUTHORIZATION="Token tok"
             )
         self.assertEqual(response.json()["trabajo"]["video_muestreo"], "30s")
+
+
+# --- Pieza 4a: detalle por fotograma entra por el endpoint ---------------------
+
+from .models import Prediction as Pred
+
+
+@override_settings(WORKER_TOKEN="tok")
+class DetallePorFotogramaEndpointTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Detalle4a", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.detection = Detection.objects.create(station=self.station)
+        trabajo = self.station.detection_jobs.create()
+        trabajo.detections.set([self.detection])
+
+    def _entregar(self, resultados):
+        return self.client.post(
+            reverse("core:api-trabajador-resultados"),
+            data=json.dumps({"job_id": self.station.detection_jobs.first().pk,
+                             "estado": "hecho", "resultados": resultados}),
+            content_type="application/json",
+            HTTP_AUTHORIZATION="Token tok",
+        )
+
+    def test_detalle_se_guarda_solo_con_fotogramas_con_detecciones(self):
+        response = self._entregar([{
+            "detection_id": self.detection.pk,
+            "model_name": "especies", "label": "coyote", "confidence": 0.9,
+            "bboxes": [{"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2}],
+            "detalle": {
+                "modo": "1s",
+                "fotogramas": [
+                    {"seg": 0, "detecciones": []},  # vacío: se descarta
+                    {"seg": 3, "detecciones": [
+                        {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2,
+                         "label": "coyote", "conf": 0.88},
+                    ]},
+                ],
+            },
+        }])
+        self.assertEqual(response.status_code, 200)
+        detalle = Pred.objects.get(detection=self.detection).detalle
+        self.assertEqual(detalle["modo"], "1s")
+        self.assertEqual(len(detalle["fotogramas"]), 1)
+        self.assertEqual(detalle["fotogramas"][0]["seg"], 3)
+        self.assertEqual(detalle["fotogramas"][0]["detecciones"][0]["label"], "coyote")
+
+    def test_detalle_basura_se_descarta(self):
+        self._entregar([{
+            "detection_id": self.detection.pk,
+            "model_name": "m", "label": "x", "confidence": 0.5,
+            "detalle": "no soy un diccionario",
+        }])
+        self.assertEqual(Pred.objects.get(detection=self.detection).detalle, {})
+
+    def test_sin_detalle_queda_vacio(self):
+        self._entregar([{
+            "detection_id": self.detection.pk,
+            "model_name": "m", "label": "x", "confidence": 0.5,
+        }])
+        self.assertEqual(Pred.objects.get(detection=self.detection).detalle, {})

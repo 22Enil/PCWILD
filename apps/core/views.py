@@ -934,6 +934,37 @@ def _sanitizar_bboxes(crudas, maximo=50):
     return limpias
 
 
+def _sanitizar_detalle(crudo):
+    """Detalle por fotograma del trabajador (T3) -> estructura limpia.
+
+    {"modo": "1s", "fotogramas": [{"seg": n, "detecciones": [cajas]}]}.
+    Solo fotogramas con detecciones, acotado en cantidad (un clip de 90
+    fotogramas no debería excederlo; el recorte protege la base).
+    """
+    if not isinstance(crudo, dict):
+        return {}
+    limpio = {}
+    modo = crudo.get("modo")
+    if isinstance(modo, str) and len(modo) <= 3:
+        limpio["modo"] = modo
+    fotogramas = crudo.get("fotogramas")
+    if isinstance(fotogramas, list):
+        salida = []
+        for fotograma in fotogramas[:200]:
+            if not isinstance(fotograma, dict):
+                continue
+            try:
+                segundo = round(float(fotograma.get("seg", 0)), 2)
+            except (TypeError, ValueError):
+                continue
+            detecciones = _sanitizar_bboxes(fotograma.get("detecciones", []), maximo=50)
+            if detecciones:
+                salida.append({"seg": segundo, "detecciones": detecciones})
+        if salida:
+            limpio["fotogramas"] = salida
+    return limpio
+
+
 @csrf_exempt
 @require_POST
 def trabajador_siguiente_trabajo(request):
@@ -1042,6 +1073,7 @@ def trabajador_resultados(request):
             label=etiqueta,
             confidence=confianza,
             bboxes=_sanitizar_bboxes(item.get("bboxes")),
+            detalle=_sanitizar_detalle(item.get("detalle")),
         )
         creadas += 1
 
