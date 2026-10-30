@@ -102,6 +102,13 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
+# T3 (Reintentar detonante): python del env Yolov para que el servidor
+# pueda arrancar el trabajador (solo aplica en la etapa local).
+RUTA_PYTHON_TRABAJADOR = config(
+    "RUTA_PYTHON_TRABAJADOR",
+    default="C:/Users/HUAWEI/.conda/envs/Yolov/python.exe",
+)
+
 # T2: token del trabajador (proceso aparte que consulta la cola por HTTP).
 # Vacío = los endpoints del trabajador quedan cerrados (403 siempre).
 WORKER_TOKEN = config("WORKER_TOKEN", default="")

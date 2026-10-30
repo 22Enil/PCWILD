@@ -370,6 +370,8 @@ def main():
     parser.add_argument("--pausa", type=float, default=1.0,
                         help="pausa entre registros (no sobrecargar la PC)")
     parser.add_argument("--una-vez", action="store_true")
+    parser.add_argument("--auto", action="store_true",
+                        help="procesa lo pendiente y TERMINA al encontrar la cola vacía")
     args = parser.parse_args()
 
     cargar_modelos()
@@ -391,7 +393,7 @@ def main():
                 continue
 
             if datos.get("trabajo") is None:
-                if args.una_vez:
+                if args.una_vez or args.auto:
                     print("sin trabajos pendientes")
                     return
                 time.sleep(args.intervalo)

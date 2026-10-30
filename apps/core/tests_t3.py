@@ -601,3 +601,89 @@ class ReintentarHechoConFallosTests(BaseConMiembro):
         self.client.post(self.url, headers={"HX-Request": "true"})
         j.refresh_from_db()
         self.assertEqual(j.estado, "hecho")  # intacto
+
+
+# --- Tope de 2 intentos + "IA no pudo" + Reintentar detonante -------------------
+
+@override_settings(WORKER_TOKEN="tok")
+class TopeIntentosTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Tope2", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.d = Detection.objects.create(station=self.station)
+        self.j = self.station.detection_jobs.create(total=1)
+        self.j.detections.set([self.d])
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+        self.client.post(reverse("core:api-trabajador-siguiente"), HTTP_AUTHORIZATION="Token tok")
+
+    def _fallo(self):
+        return self.client.post(
+            reverse("core:api-trabajador-registro"),
+            data=json.dumps({"job_id": self.j.pk, "detection_id": self.d.pk,
+                             "ok": False, "error": "mal"}),
+            content_type="application/json", HTTP_AUTHORIZATION="Token tok",
+        )
+
+    def test_dos_fallos_agotan_el_registro(self):
+        self._fallo()
+        self.d.refresh_from_db()
+        self.assertEqual(self.d.intentos_ia, 1)  # aún reintentable
+        self._fallo()
+        self.d.refresh_from_db()
+        self.assertEqual(self.d.intentos_ia, 2)
+
+    def test_agotado_no_se_entrega_al_trabajador(self):
+        self._fallo(); self._fallo()
+        self.j.estado = "pendiente"; self.j.save()
+        r = self.client.post(reverse("core:api-trabajador-siguiente"),
+                             HTTP_AUTHORIZATION="Token tok")
+        # el claim ya no le ofrece el registro agotado
+        registros = [x for x in r.json()["registros"] if x["id"] == self.d.pk]
+        self.assertEqual(registros, [])
+
+    def test_agotado_muestra_ia_no_pudo_y_sin_boton(self):
+        self._fallo(); self._fallo()
+        self.j.estado = "hecho"; self.j.fallos = [{"detection_id": self.d.pk, "error": "mal"}]
+        self.j.save()
+        r = self.client.get(self.url_detalle)
+        self.assertContains(r, "IA no pudo con 1")
+        self.assertNotContains(r, "Reintentar")
+
+
+class ReintentarDetonanteTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Detonante", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url = reverse(
+            "core:cola-reintentar",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def test_sin_trabajador_vivo_intenta_arrancarlo(self):
+        from django.core.cache import cache
+        cache.delete("trabajador_latido")
+        with patch("apps.core.views._arrancar_trabajador", return_value=True) as arrancar:
+            self.client.post(self.url, headers={"HX-Request": "true"})
+        arrancar.assert_called_once()
+
+    def test_con_trabajador_vivo_no_arranca_otro(self):
+        from django.core.cache import cache
+        from django.utils import timezone as tz
+        cache.set("trabajador_latido", tz.now(), None)
+        with patch("apps.core.views._arrancar_trabajador", return_value=True) as arrancar:
+            self.client.post(self.url, headers={"HX-Request": "true"})
+        arrancar.assert_not_called()

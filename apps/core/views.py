@@ -9,7 +9,8 @@ from django.contrib import messages
 from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.core.cache import cache
+from django.db.models import F, Prefetch, Q
 from django.http import HttpResponse, JsonResponse
 from django.core.paginator import Paginator
 from django.db.models import Count
@@ -518,14 +519,20 @@ def _contexto_cola(station):
         ).distinct().count() if en_proceso else restantes
     total = max(lote_en_proceso, restantes)
 
-    fallidos = 0
-    for t in trabajos:
-        for fallo in t.fallos:
-            sigue_sin = not Detection.objects.filter(
-                pk=fallo.get("detection_id"), predictions__isnull=False
-            ).exists()
-            if sigue_sin:
-                fallidos += 1
+    # fallidos reintentables (sin predicción y con intentos disponibles)
+    # vs "IA no pudo" (agotó su tope de 2 intentos: etiquetado manual)
+    sin_prediccion = Detection.objects.filter(
+        station=station, predictions__isnull=True
+    ).values_list("pk", "intentos_ia")
+    nopudo = sum(1 for _pk, intentos in sin_prediccion if intentos >= TOPE_INTENTOS_IA)
+    fallidos_reportados = {
+        f.get("detection_id")
+        for t in trabajos for f in t.fallos
+    }
+    fallidos = sum(
+        1 for pk, intentos in sin_prediccion
+        if intentos < TOPE_INTENTOS_IA and pk in fallidos_reportados
+    )
     errores = sum(1 for t in trabajos if t.estado == "error")
 
     LIMITE_ESTANCADO_SEG = 600
@@ -542,6 +549,7 @@ def _contexto_cola(station):
         "cola_fallidos": fallidos,
         "cola_errores": errores,
         "cola_mostrar_reintentar": errores > 0 or fallidos > 0 or estancado,
+        "cola_nopudo": nopudo,
     }
 
 
@@ -926,7 +934,7 @@ def bulk_assign_label(request, pk, station_pk):
 # API completa": 2 endpoints mínimos, autenticados por token, sin sesión.
 # WORKER_TOKEN vacío en .env = endpoints cerrados (403 siempre).
 
-from .models import DetectionJob, Prediction  # noqa: E402
+from .models import TOPE_INTENTOS_IA, DetectionJob, Prediction  # noqa: E402
 
 
 def _trabajador_autorizado(request):
@@ -1018,6 +1026,7 @@ def trabajador_siguiente_trabajo(request):
     """
     if not _trabajador_autorizado(request):
         return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+    cache.set("trabajador_latido", timezone.now(), None)
 
     with transaction.atomic():
         trabajo = (
@@ -1046,7 +1055,9 @@ def trabajador_siguiente_trabajo(request):
 
     registros = [
         {"id": d.pk, "url": d.image.url if d.image else None}
-        for d in trabajo.detections.filter(predictions__isnull=True).order_by("id")
+        for d in trabajo.detections.filter(predictions__isnull=True)
+        .exclude(intentos_ia__gte=TOPE_INTENTOS_IA)  # "IA no pudo": agotado
+        .order_by("id")
     ]
     return JsonResponse(
         {
@@ -1113,6 +1124,7 @@ def trabajador_resultados(request):
     """
     if not _trabajador_autorizado(request):
         return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+    cache.set("trabajador_latido", timezone.now(), None)
 
     cuerpo, respuesta_error = _json_body(request)
     if respuesta_error:
@@ -1597,6 +1609,7 @@ def trabajador_registro(request):
     """
     if not _trabajador_autorizado(request):
         return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+    cache.set("trabajador_latido", timezone.now(), None)
 
     cuerpo, respuesta_error = _json_body(request)
     if respuesta_error:
@@ -1630,7 +1643,11 @@ def trabajador_registro(request):
             trabajo.save(update_fields=["fallos"])
         return JsonResponse({"detalle": "ok", "predicciones": creadas})
 
-    # fallo reportado: se salta y queda anotado con su motivo
+    # fallo reportado: se salta, queda anotado y consume un intento
+    # (tope 2: agotado = "IA no pudo", etiquetado manual)
+    deteccion.intentos_ia = F("intentos_ia") + 1
+    deteccion.save(update_fields=["intentos_ia"])
+    deteccion.refresh_from_db(fields=["intentos_ia"])
     fallos = [f for f in trabajo.fallos if f.get("detection_id") != deteccion.pk]
     fallos.append({
         "detection_id": deteccion.pk,
@@ -1654,6 +1671,45 @@ def _render_cola(request, station):
     )
 
 
+def _hay_trabajador_vivo():
+    """True si algún trabajador dio señales de vida hace <20 s (su
+    consulta periódica sirve de latido)."""
+    latido = cache.get("trabajador_latido")
+    return latido is not None and (timezone.now() - latido).total_seconds() < 20
+
+
+def _arrancar_trabajador():
+    """Arranca un trabajador local (Reintentar detonante, Enil 2026-10-30).
+
+    Proceso aparte con el env Yolov, bitácora en logs/trabajador.log,
+    modo --auto: procesa lo pendiente y muere solo cuando la cola vacía.
+    Si ya hay uno vivo (latido reciente) no hace nada — y si dos llegan
+    a correrse a la vez, el candado de fila del claim evita doble trabajo.
+    """
+    import subprocess
+    from django.conf import settings as _settings
+
+    if not getattr(_settings, "WORKER_TOKEN", ""):
+        return False
+    ruta_python = getattr(_settings, "RUTA_PYTHON_TRABAJADOR", "")
+    if not ruta_python or not os.path.exists(ruta_python):
+        return False
+    os.makedirs("logs", exist_ok=True)
+    try:
+        with open("logs/trabajador.log", "ab") as bitacora:
+            subprocess.Popen(
+                [ruta_python, "-u", "scripts/trabajador.py",
+                 "--token", _settings.WORKER_TOKEN, "--auto"],
+                stdout=bitacora, stderr=subprocess.STDOUT,
+                cwd=os.path.dirname(os.path.abspath("manage.py")),
+                creationflags=getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            )
+        return True
+    except OSError:
+        return False
+
+
 @project_member_required()
 @require_POST
 def cola_reintentar(request, pk, station_pk):
@@ -1666,6 +1722,10 @@ def cola_reintentar(request, pk, station_pk):
      | station.detection_jobs.exclude(fallos=[])).update(
         estado="pendiente", error="", fallos=[], started_at=None, finished_at=None
     )
+    # Detonante (Enil): sin trabajador vivo, el clic lo arranca — un solo
+    # clic y de ahí todo solo; muere al vaciarse la cola
+    if not _hay_trabajador_vivo():
+        _arrancar_trabajador()
 
     if request.headers.get("HX-Request"):
         return _render_cola(request, station)

@@ -599,6 +599,13 @@ class Detection(models.Model):
         blank=True,
         help_text="Campo EXIF del que proviene captured_at",
     )
+    # T3 (idea de Enil): tope de intentos de IA por registro — agotados,
+    # el registro queda "IA no pudo" (etiquetado manual), sin reintentos
+    # infinitos sobre archivos imposibles.
+    intentos_ia = models.PositiveSmallIntegerField(
+        default=0, help_text="Intentos de IA consumidos (tope: 2)"
+    )
+
     # T1: corte cuya ventana contiene captured_at (auto-asignación por
     # rango; NULL = fuera de todo corte, el registro sigue visible).
     corte = models.ForeignKey(
@@ -1041,6 +1048,11 @@ class DetectionJob(models.Model):
 
     def __str__(self):
         return f"Trabajo {self.pk} ({self.get_estado_display()}) — {self.station.name}"
+
+
+# Tope de intentos de IA por registro (Enil, 2026-10-30): al agotarse,
+# el registro pasa a "IA no pudo" y ya no se ofrece al trabajador.
+TOPE_INTENTOS_IA = 2
 
 
 class ClassroomSession(models.Model):
