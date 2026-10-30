@@ -565,3 +565,39 @@ class TiraResilienteTests(BaseConMiembro):
         self._job(estado="procesando", started_at=hace_rato)
         r = self.client.get(self.url_detalle)
         self.assertContains(r, "Reintentar")
+
+
+class ReintentarHechoConFallosTests(BaseConMiembro):
+    """El reporte de Enil: el botón era visible pero no rescataba trabajos
+    HECHOS que dejaron registros fallados — clic muerto."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ReintentoHecho", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url = reverse(
+            "core:cola-reintentar",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def test_hecho_con_fallos_vuelve_a_la_cola(self):
+        d = Detection.objects.create(station=self.station)
+        j = self.station.detection_jobs.create(estado="hecho", total=1)
+        j.detections.set([d])
+        j.fallos = [{"detection_id": d.pk, "error": "x"}]
+        j.save()
+        self.client.post(self.url, headers={"HX-Request": "true"})
+        j.refresh_from_db()
+        self.assertEqual(j.estado, "pendiente")
+        self.assertEqual(j.fallos, [])
+
+    def test_hecho_sin_fallos_no_se_toca(self):
+        j = self.station.detection_jobs.create(estado="hecho", total=0)
+        self.client.post(self.url, headers={"HX-Request": "true"})
+        j.refresh_from_db()
+        self.assertEqual(j.estado, "hecho")  # intacto

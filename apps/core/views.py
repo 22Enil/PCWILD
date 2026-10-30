@@ -1657,11 +1657,13 @@ def _render_cola(request, station):
 @project_member_required()
 @require_POST
 def cola_reintentar(request, pk, station_pk):
-    """Reintento total (resiliencia, Enil): errores Y trabajos colgados en
-    procesando vuelven a la cola; solo se re-analizan registros sin
-    predicción (los hechos se saltan solos al reclamar el trabajo)."""
+    """Reintento total (resiliencia, Enil): errores, trabajos colgados en
+    procesando Y trabajos hechos con fallos sin resolver vuelven a la
+    cola; solo se re-analizan registros sin predicción (los hechos se
+    saltan solos al reclamar el trabajo)."""
     station = _estacion_con_acceso(request, pk, station_pk)
-    station.detection_jobs.filter(estado__in=["error", "procesando"]).update(
+    (station.detection_jobs.filter(estado__in=["error", "procesando"])
+     | station.detection_jobs.exclude(fallos=[])).update(
         estado="pendiente", error="", fallos=[], started_at=None, finished_at=None
     )
 
