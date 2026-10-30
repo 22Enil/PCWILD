@@ -90,6 +90,10 @@
                             data-bs-toggle="modal" data-bs-target="#modalCortes">
                         <i class="bi bi-scissors"></i> Corte
                     </button>
+                    <button type="button" id="btnEliminarLote" class="btn btn-sm btn-outline-danger d-none"
+                            title="Eliminar seleccionadas">
+                        <i class="bi bi-trash3"></i> Eliminar
+                    </button>
                 </div>
 
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
@@ -104,10 +108,6 @@
                             {{ validados_estacion }} de {{ total_estacion }} validados
                         </span>
                         <span id="contadorSeleccion" class="badge text-bg-primary d-none"></span>
-                        <button type="button" id="btnEliminarLote" class="btn btn-sm btn-outline-danger d-none"
-                                title="Eliminar seleccionadas">
-                            <i class="bi bi-trash3"></i>
-                        </button>
                         <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar por estado">
                             <a href="?estado=todos" class="btn btn-outline-secondary {% if estado == 'todos' %}active{% endif %}">Todos</a>
                             <a href="?estado=pendientes" class="btn btn-outline-secondary {% if estado == 'pendientes' %}active{% endif %}">Pendientes</a>
@@ -906,7 +906,6 @@
 
             // Cuántos de la selección estaban validados (para los
             // contadores de la barra, antes de que las cards desaparezcan)
-            const ids = [...seleccion];
             let validadosSel = 0;
             ids.forEach(function (idSel) {
                 const c = document.getElementById("det-" + idSel);
