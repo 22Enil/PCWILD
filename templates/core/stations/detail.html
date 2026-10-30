@@ -366,7 +366,13 @@
         </button>
         <div class="modal-pie">
             <div id="modalArchivo" class="small mb-1"></div>
-            <span id="modalBadge" class="badge detection-badge bg-secondary" data-label-id="none"></span>
+            <span class="badge-unit">
+                <button type="button" id="modalBadgeAtras" class="badge-atras bg-secondary"
+                        title="Etiqueta anterior" aria-label="Etiqueta anterior">
+                    <i class="bi bi-chevron-left"></i>
+                </button>
+                <span id="modalBadge" class="badge detection-badge bg-secondary" data-label-id="none"></span>
+            </span>
             <span id="modalSugerencia" class="badge text-bg-primary d-none"></span>
             <div id="modalContador" class="small mt-1" style="color: rgba(255,255,255,0.75)"></div>
         </div>
@@ -514,6 +520,37 @@
             }).then(refrescarBotonIA);  // un pendiente puede (des)aparecer
         }
 
+        // Ciclo local del badge de una tarjeta: avance (+1) o retroceso (−1),
+        // ambos con vuelta. Pinta al instante (cero peticiones) y guarda UNA
+        // vez tras el debounce. El badge enfoca su registro: la selección
+        // colapsa a él y el espejo del sidebar sigue a la etiqueta ciclada.
+        function ciclarTarjeta(card, badge, delta) {
+            const detectionId = card.dataset.detectionId;
+
+            if (seleccion.size !== 1 || !seleccion.has(detectionId)) {
+                seleccion.clear();
+                seleccion.add(detectionId);
+            }
+
+            const orden = ordenEtiquetas();
+            const actual = badge.dataset.labelId || "none";
+            const indice = Math.max(0, orden.indexOf(actual));
+            const siguiente = orden[(indice + delta + orden.length) % orden.length];
+
+            badge.dataset.labelId = siguiente;
+            badge.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
+
+            refrescarUI();  // colapsa la selección y espeja la etiqueta ciclada
+
+            clearTimeout(timersDebounce.get(detectionId));
+            timersDebounce.set(
+                detectionId,
+                setTimeout(function () {
+                    asignarIndividual(card.dataset.url, detectionId, siguiente);
+                }, 700)
+            );
+        }
+
         document.body.addEventListener("click", function (ev) {
             // Selector de fuente de fecha (T1): sus clics cambian la fuente,
             // no seleccionan la tarjeta ni ciclan la etiqueta.
@@ -571,37 +608,16 @@
                 return;
             }
 
-            // 2) Badge → ciclar esa tarjeta (local + debounce).
-            //    El badge ENFOCA su registro: la selección colapsa a él
-            //    y el espejo del sidebar sigue a la etiqueta ciclada.
+            // 2) Badge (o su flecha ‹) → ciclar esa tarjeta (local + debounce).
+            //    El badge avanza; la flecha retrocede. Mismas reglas: foco
+            //    del registro, espejo del sidebar y debounce único.
+            const flecha = ev.target.closest(".badge-atras");
             const badge = ev.target.closest(".detection-badge");
-            if (badge) {
+            if (flecha || badge) {
                 ev.stopPropagation();
-                const card = badge.closest("[data-detection-id]");
-                const detectionId = card.dataset.detectionId;
-
-                if (seleccion.size !== 1 || !seleccion.has(detectionId)) {
-                    seleccion.clear();
-                    seleccion.add(detectionId);
-                }
-
-                const orden = ordenEtiquetas();
-                const actual = badge.dataset.labelId || "none";
-                const indice = Math.max(0, orden.indexOf(actual));
-                const siguiente = orden[(indice + 1) % orden.length];
-
-                badge.dataset.labelId = siguiente;
-                badge.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
-
-                refrescarUI();  // colapsa la selección y espeja la etiqueta ciclada
-
-                clearTimeout(timersDebounce.get(detectionId));
-                timersDebounce.set(
-                    detectionId,
-                    setTimeout(function () {
-                        asignarIndividual(card.dataset.url, detectionId, siguiente);
-                    }, 700)
-                );
+                const origen = flecha || badge;
+                const card = origen.closest("[data-detection-id]");
+                ciclarTarjeta(card, card.querySelector(".detection-badge"), flecha ? -1 : 1);
                 return;
             }
 
@@ -873,6 +889,8 @@
             const badge = document.getElementById("modalBadge");
             badge.dataset.labelId = registro.label_id;
             badge.className = "badge detection-badge " + (registro.validado ? "bg-success" : "bg-secondary");
+            document.getElementById("modalBadgeAtras").className =
+                "badge-atras " + (registro.validado ? "bg-success" : "bg-secondary");
             badge.textContent = registro.label
                 ? registro.label + (registro.validado ? " ✓" : "")
                 : "Pendiente";
@@ -1010,19 +1028,29 @@
             });
         });
 
-        // Badge del modal: ciclar con el mismo debounce de la rejilla
-        document.getElementById("modalBadge").addEventListener("click", function () {
+        // Badge del modal: ciclar con el mismo debounce de la rejilla.
+        // El badge avanza (+1); la flecha ‹ retrocede (−1). Ambos con vuelta.
+        function ciclarModal(delta) {
+            const badge = document.getElementById("modalBadge");
             const orden = ordenEtiquetas();
-            const actual = this.dataset.labelId || "none";
+            const actual = badge.dataset.labelId || "none";
             const indice = Math.max(0, orden.indexOf(actual));
-            const siguiente = orden[(indice + 1) % orden.length];
-            this.dataset.labelId = siguiente;
-            this.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
+            const siguiente = orden[(indice + delta + orden.length) % orden.length];
+            badge.dataset.labelId = siguiente;
+            badge.textContent = siguiente === "none" ? "Sin etiqueta" : nombreDe(siguiente);
             clearTimeout(timersDebounce.get("modal"));
             timersDebounce.set(
                 "modal",
                 setTimeout(() => asignarDesdeModal(siguiente), 700)
             );
+        }
+
+        document.getElementById("modalBadge").addEventListener("click", function () {
+            ciclarModal(1);
+        });
+
+        document.getElementById("modalBadgeAtras").addEventListener("click", function () {
+            ciclarModal(-1);
         });
 
         // --- "Ver predicción" (T2 Pieza 7) ---

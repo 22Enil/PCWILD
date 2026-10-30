@@ -93,6 +93,40 @@
     filter: brightness(1.15);
 }
 
+/* Ajuste 1 — flecha ‹ + badge forman UNA sola unidad visual:
+   bordes redondeados solo en los extremos exteriores y el mismo
+   fondo (el color lo pinta la plantilla en ambos elementos). */
+.badge-unit {
+    display: inline-flex;
+    align-items: stretch;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.badge-unit .detection-badge {
+    border-radius: 0 .375rem .375rem 0;
+    min-width: 0;
+}
+
+.badge-atras {
+    border: none;
+    border-radius: .375rem 0 0 .375rem;
+    color: #fff;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 .4em;
+    line-height: 1;
+}
+
+.badge-atras:hover {
+    filter: brightness(1.15);
+}
+
+.badge-atras .bi-chevron-left {
+    font-size: 0.75em;
+}
+
 /* F2.5 Pieza B.5 — selección de registros */
 
 /* La seleccion NO usa el borde: ese espacio es del color de la etiqueta.

@@ -737,6 +737,11 @@ class AsignarEtiquetasTests(BaseConMiembro):
         # Sidebar propio del modo pantalla completa (Pieza D)
         self.assertContains(response, 'id="sidebarModal"')
         self.assertContains(response, 'id="listaEtiquetasModal"')
+        # Ajuste 1: flecha ‹ pegada al badge (rejilla y modal de pantalla completa)
+        self.assertContains(response, 'class="badge-unit"')
+        self.assertContains(response, "badge-atras")
+        self.assertContains(response, 'title="Etiqueta anterior"')
+        self.assertContains(response, 'id="modalBadgeAtras"')
 
 
 class LoteEtiquetasTests(BaseConMiembro):
