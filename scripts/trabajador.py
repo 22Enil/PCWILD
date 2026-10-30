@@ -341,6 +341,15 @@ def procesar_trabajo(base, token, datos, pausa):
                 os.remove(ruta_temp)
         time.sleep(pausa)  # "poco a poco": no sobrecargar la PC
 
+    cierre = post_json(
+        f"{base}/api/trabajador/resultados/",
+        token,
+        {"job_id": trabajo["id"], "estado": "hecho", "resultados": resultados},
+    )
+    print(f"[trabajo {trabajo['id']}] cerrado: "
+          f"{cierre['predicciones']} predicción(es) guardadas")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Trabajador de detección (cascada 3 YOLO)")
     parser.add_argument("--url", default="http://127.0.0.1:8002")
