@@ -389,6 +389,24 @@ def _render_columna_estaciones(request, trap, form):
 
 @project_member_required()
 @require_POST
+def proyecto_muestreo(request, pk):
+    """Selector de muestreo de video por proyecto (T3, acuerdos 2026-10-25)."""
+    trap = _trap_project_con_acceso(request, pk)
+    modo = request.POST.get("video_muestreo", "")
+    if modo in dict(TrapProject.VIDEO_MUESTREO_CHOICES):
+        trap.video_muestreo = modo
+        trap.save()
+        messages.success(
+            request,
+            f"Muestreo de video: {dict(TrapProject.VIDEO_MUESTREO_CHOICES)[modo]}.",
+        )
+    else:
+        messages.error(request, "Modo de muestreo inválido.")
+    return redirect("core:project-detail", pk=trap.pk)
+
+
+@project_member_required()
+@require_POST
 def station_create(request, pk):
     """Alta de estación (HTMX): devuelve la columna actualizada."""
     trap = _trap_project_con_acceso(request, pk)
@@ -946,6 +964,8 @@ def trabajador_siguiente_trabajo(request):
 
     recuperados = 0
     for deteccion in trabajo.detections.select_related("metadata"):
+        if not deteccion.image:
+            continue
         metadata = deteccion.meta
         if metadata is None or metadata.estado == "pendiente":
             metadata = reintentar_metadatos(deteccion)
@@ -962,6 +982,7 @@ def trabajador_siguiente_trabajo(request):
                 "id": trabajo.pk,
                 "estacion": trabajo.station.name,
                 "intentos": trabajo.intentos,
+                "video_muestreo": trabajo.station.project.video_muestreo,
             },
             "exif_recuperados": recuperados,
             "registros": registros,

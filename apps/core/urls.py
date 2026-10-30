@@ -20,6 +20,11 @@ urlpatterns = [
         name="project-detail",
     ),
     path(
+        "proyectos/<int:pk>/muestreo/",
+        views.proyecto_muestreo,
+        name="proyecto-muestreo",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/crear/",
         views.station_create,
         name="station-create",

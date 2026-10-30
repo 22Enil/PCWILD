@@ -37,6 +37,24 @@
             </a>
         </div>
 
+        {% if trap_project.use_ai %}
+        <form method="post" action="{% url 'core:proyecto-muestreo' trap_project.pk %}"
+              class="d-flex flex-wrap align-items-center gap-2 mb-3">
+            {% csrf_token %}
+            <label for="videoMuestreo" class="small text-soft mb-0">
+                <i class="bi bi-film"></i> Muestreo de video (IA):
+            </label>
+            <select name="video_muestreo" id="videoMuestreo" class="form-select form-select-sm" style="max-width: 280px;">
+                {% for valor, texto_opcion in trap_project.VIDEO_MUESTREO_CHOICES %}
+                <option value="{{ valor }}" {% if trap_project.video_muestreo == valor %}selected{% endif %}>
+                    {{ texto_opcion }}
+                </option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm btn-outline-secondary">Guardar</button>
+        </form>
+        {% endif %}
+
         {% if trap_project.description %}
             <p class="lead text-soft">{{ trap_project.description }}</p>
         {% endif %}

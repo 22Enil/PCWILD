@@ -240,6 +240,20 @@ class TrapProject(models.Model):
 
     # Paso 4 — configuración inicial
     use_ai = models.BooleanField(default=False)
+
+    # T3 (acuerdos 2026-10-25): ritmo de muestreo de video para la IA.
+    VIDEO_MUESTREO_CHOICES = [
+        ("1s", "1 fotograma por segundo"),
+        ("3s", "3 por segundo (primero, medio y último)"),
+        ("15s", "1 cada 15 segundos (económico)"),
+        ("30s", "1 cada 30 segundos (económico)"),
+    ]
+    video_muestreo = models.CharField(
+        max_length=3,
+        choices=VIDEO_MUESTREO_CHOICES,
+        default="1s",
+        help_text="Cuántos fotogramas analiza la IA por segundo de video",
+    )
     allow_bulk_upload = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
 

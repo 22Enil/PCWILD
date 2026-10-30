@@ -136,6 +136,8 @@ def reintentar_metadatos(detection):
     captured_at SOLO si aún es NULL: jamás pisa una fuente que el
     usuario eligió a mano. Devuelve la fila (sigue pendiente si falla).
     """
+    if not detection.image:
+        return detection.meta  # sin archivo no hay nada que extraer
     try:
         fechas = extraer_fechas(detection.image.path)
     except ExiftoolError:

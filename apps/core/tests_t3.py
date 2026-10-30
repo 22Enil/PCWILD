@@ -175,3 +175,68 @@ class CardVideoTests(BaseConMiembro):
         )
         datos = self.client.get(url).json()
         self.assertTrue(datos["registros"][0]["video"])
+
+
+# --- Pieza 3: config de muestreo por proyecto ----------------------------------
+
+from .models import Prediction  # noqa: E402
+
+
+class ConfigMuestreoTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="ConMuestreo", project_type="monitoreo", use_ai=True,
+        )
+        self.url_detalle = reverse("core:project-detail", kwargs={"pk": self.trap.pk})
+        self.url_muestreo = reverse("core:proyecto-muestreo", kwargs={"pk": self.trap.pk})
+
+    def test_proyecto_nace_con_1_por_segundo(self):
+        self.assertEqual(self.trap.video_muestreo, "1s")
+
+    def test_detalle_muestra_el_selector_con_los_4_modos(self):
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "video_muestreo")
+        for opcion in ("1 fotograma por segundo", "3 por segundo",
+                       "1 cada 15 segundos", "1 cada 30 segundos"):
+            self.assertContains(response, opcion)
+
+    def test_cambiar_modo_lo_guarda(self):
+        response = self.client.post(
+            self.url_muestreo, {"video_muestreo": "3s"}, follow=True
+        )
+        self.assertContains(response, "3 por segundo")
+        self.trap.refresh_from_db()
+        self.assertEqual(self.trap.video_muestreo, "3s")
+
+    def test_modo_invalido_rechazado(self):
+        response = self.client.post(
+            self.url_muestreo, {"video_muestreo": "99s"}, follow=True
+        )
+        self.assertContains(response, "inválido")
+        self.trap.refresh_from_db()
+        self.assertEqual(self.trap.video_muestreo, "1s")
+
+    def test_sin_acceso_da_404(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoMuestreo")
+        url = reverse("core:proyecto-muestreo", kwargs={"pk": ajeno.pk})
+        response = self.client.post(url, {"video_muestreo": "15s"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_claim_le_dice_al_trabajador_el_modo(self):
+        from .models import DetectionJob, Station as Estacion
+        from django.test import override_settings as _ov
+        estacion = Estacion.objects.create(
+            project=self.trap, name="E1", latitude=-9, longitude=-75
+        )
+        trabajo = estacion.detection_jobs.create()
+        trabajo.detections.set([Detection.objects.create(station=estacion)])
+        self.trap.video_muestreo = "30s"
+        self.trap.save()
+        url = reverse("core:api-trabajador-siguiente")
+        with _ov(WORKER_TOKEN="tok"):
+            response = self.client.post(
+                url, HTTP_AUTHORIZATION="Token tok"
+            )
+        self.assertEqual(response.json()["trabajo"]["video_muestreo"], "30s")
