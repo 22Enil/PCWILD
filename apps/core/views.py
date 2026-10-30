@@ -31,6 +31,7 @@ from .forms import (
     guardar_portada_temporal,
 )
 from .exif import reintentar_metadatos, registrar_metadatos
+from .video import convertir_a_mp4, es_video_valido, requiere_conversion
 from .mixins import (
     ProjectContextMixin,
     ProjectMemberRequiredMixin,
@@ -573,8 +574,8 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
 @project_member_required()
 @require_POST
 def detection_upload(request, pk, station_pk):
-    """Subida de registros (imágenes) a una estación, con validación real."""
-    from .forms import MAX_POR_TANDA, validar_registro_imagen
+    """Subida de registros (fotos y videos, T3) a una estación."""
+    from .forms import MAX_POR_TANDA
 
     station = _estacion_con_acceso(request, pk, station_pk)
     archivos = request.FILES.getlist("imagenes")
@@ -586,31 +587,80 @@ def detection_upload(request, pk, station_pk):
     if len(archivos) > MAX_POR_TANDA:
         messages.error(
             request,
-            f"Máximo {MAX_POR_TANDA} imágenes por tanda; enviaste {len(archivos)}. "
+            f"Máximo {MAX_POR_TANDA} archivos por tanda; enviaste {len(archivos)}. "
             "Sube en grupos más pequeños.",
         )
         return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+    from .forms import (
+        EXTENSIONES_VIDEO,
+        MAX_POR_TANDA,
+        MAX_VIDEOS_TANDA,
+        validar_registro,
+    )
 
     errores = []
     aceptadas = 0
     pendientes = 0
     registros_nuevos = []
+    videos = [a for a in archivos if requiere_conversion(a.name) or
+              a.name.lower().rsplit(".", 1)[-1] in ("mp4", "webm", "m4v")]
+    if len(videos) > MAX_VIDEOS_TANDA:
+        messages.error(
+            request,
+            f"Máximo {MAX_VIDEOS_TANDA} videos por tanda; enviaste {len(videos)}. "
+            "Sube en grupos más pequeños.",
+        )
+        return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
     for archivo in archivos:
-        error = validar_registro_imagen(archivo)
+        error = validar_registro(archivo)
         if error:
             errores.append(error)
             continue
         detection = station.detections.create(image=archivo)
-        # T1: EXIF en la subida; si exiftool falla, el registro queda
-        # pendiente para el trabajador (T2) sin bloquear la subida.
+
+        # T1: EXIF del ORIGINAL antes de cualquier conversión — la base
+        # siempre respalda las fechas (acuerdo T3 #4).
         metadata = registrar_metadatos(detection)
         if metadata.estado == "pendiente":
             pendientes += 1
+
+        # T3: ffprobe valida que TODO video sea real (el Pillow.verify de
+        # los videos); lo que el navegador no reproduce se convierte a MP4
+        # y se guarda SOLO el MP4 (original descartado, fecha estampada).
+        es_video = os.path.splitext(archivo.name)[1].lower() in EXTENSIONES_VIDEO
+        if es_video and not es_video_valido(detection.image.path):
+            detection.delete()
+            errores.append(f'"{archivo.name}": el archivo no es un video válido.')
+            continue
+        if requiere_conversion(archivo.name):
+            ruta_original = detection.image.path
+            fecha_iso = (
+                detection.captured_at.isoformat() if detection.captured_at else None
+            )
+            mp4 = convertir_a_mp4(ruta_original, fecha_iso=fecha_iso)
+            if mp4 is None:
+                detection.delete()
+                errores.append(
+                    f'"{archivo.name}": no se pudo convertir a MP4 (¿ffmpeg?).'
+                )
+                continue
+            nombre_mp4 = os.path.splitext(os.path.basename(archivo.name))[0] + ".mp4"
+            ruta_vieja = detection.image.name
+            detection.image.save(nombre_mp4, ContentFile(mp4), save=True)
+            detection.image.storage.delete(ruta_vieja)
+            # detection_path reescribe original_filename con el nombre MP4:
+            # el registro conserva el nombre ORIGINAL del archivo subido
+            Detection.objects.filter(pk=detection.pk).update(
+                original_filename=os.path.basename(archivo.name)
+            )
+            detection.original_filename = os.path.basename(archivo.name)
+
         registros_nuevos.append(detection)
         aceptadas += 1
 
-    # T2: la cola nace con la subida (si el proyecto usa IA) — el
-    # usuario sube y se va; el trabajador la toma cuando esté encendido.
+    # T2: la cola nace con la subida (si el proyecto usa IA)
     if registros_nuevos and station.project.use_ai:
         trabajo = station.detection_jobs.create()
         trabajo.detections.set(registros_nuevos)

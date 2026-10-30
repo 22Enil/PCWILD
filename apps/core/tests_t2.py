@@ -137,9 +137,10 @@ class ColaNaceConLaSubidaTests(BaseConMiembro):
         self.assertEqual(DetectionJob.objects.filter(station=self.station).count(), 0)
 
     def test_subida_rechazada_no_crea_trabajo(self):
+        # T3: los videos ya se aceptan; uno FALSO lo caza ffprobe
         falso = SimpleUploadedFile("video.mp4", b"no-imagen", content_type="video/mp4")
         response = self.client.post(self.url_subida, {"imagenes": [falso]}, follow=True)
-        self.assertContains(response, "Fase 3")
+        self.assertContains(response, "no es un video válido")
         self.assertEqual(DetectionJob.objects.count(), 0)
 
 

@@ -455,10 +455,11 @@ class SubidaRegistrosTests(BaseConMiembro):
         for detection in self.station.detections.all():
             self.assertIn("records/", detection.image.name)
 
-    def test_video_rechazado_con_mensaje_claro(self):
-        video = SimpleUploadedFile("corte.mp4", b"video-falso", content_type="video/mp4")
+    def test_video_falso_rechazado_por_ffprobe(self):
+        """T3: los videos YA se aceptan; uno FALSO se detecta con ffprobe."""
+        video = SimpleUploadedFile("corte.avi", b"no-es-un-video", content_type="video/x-msvideo")
         response = self.client.post(self.url_subida, {"imagenes": [video]}, follow=True)
-        self.assertContains(response, "llega en la Fase 3")
+        self.assertContains(response, "no es un video válido")
         self.assertEqual(self.station.detections.count(), 0)
 
     def test_extension_no_permitida_rechazada(self):

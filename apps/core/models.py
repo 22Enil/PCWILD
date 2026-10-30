@@ -610,6 +610,14 @@ class Detection(models.Model):
             return None
 
     @property
+    def es_video(self):
+        """True si el registro es un video (T3) — por extensión del archivo."""
+        import os as _os
+        return _os.path.splitext(self.image.name or "")[1].lower() in {
+            ".mp4", ".avi", ".mov", ".webm", ".mkv", ".m4v",
+        }
+
+    @property
     def sugerencia_ia(self):
         """Predicción final de la cascada (la más reciente) o None.
 

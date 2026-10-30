@@ -214,7 +214,9 @@ class StationForm(PasoWizardForm):
 EXTENSIONES_IMAGEN = {".jpg", ".jpeg", ".png", ".webp"}
 EXTENSIONES_VIDEO = {".mp4", ".avi", ".mov", ".webm", ".mkv"}
 MAX_POR_ARCHIVO_MB = 8
-MAX_POR_TANDA = 20
+MAX_POR_TANDA = 20  # archivos por tanda (mezcla fotos+videos)
+MAX_VIDEO_MB = 500  # acuerdos T3: el límite vive en constantes removibles
+MAX_VIDEOS_TANDA = 6
 
 
 def validar_registro_imagen(archivo):
@@ -245,6 +247,29 @@ def validar_registro_imagen(archivo):
         archivo.seek(0)
 
     return None
+
+
+def validar_registro_video(archivo):
+    """Valida UN archivo de video (T3): extensión de la lista y tamaño.
+
+    La verificación de que es un video real (ffprobe) se hace en la
+    vista después de guardarlo en temporal — ver video.es_video_valido.
+    """
+    nombre = os.path.basename(archivo.name)
+    extension = os.path.splitext(nombre)[1].lower()
+    if extension not in EXTENSIONES_VIDEO:
+        return f'"{nombre}": formato no permitido.'
+    if archivo.size > MAX_VIDEO_MB * 1024 * 1024:
+        return f'"{nombre}": supera el máximo de {MAX_VIDEO_MB} MB por video.'
+    return None
+
+
+def validar_registro(archivo):
+    """Dispatcher de validación (T3): imagen o video según extensión."""
+    extension = os.path.splitext(archivo.name)[1].lower()
+    if extension in EXTENSIONES_VIDEO:
+        return validar_registro_video(archivo)
+    return validar_registro_imagen(archivo)
 
 
 # --- T1: Cortes de una estación ---------------------------------------------
