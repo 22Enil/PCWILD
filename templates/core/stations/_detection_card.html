@@ -121,6 +121,11 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                     {{ detection.corte.name|default:"Sin corte" }}
                 </span>
                 <span class="ms-auto d-flex align-items-center gap-2 flex-shrink-0">
+                    <button type="button" class="btn btn-sm btn-outline-danger btn-eliminar"
+                            data-id="{{ detection.pk }}" data-nombre="{{ detection.original_filename }}"
+                            title="Eliminar registro">
+                        <i class="bi bi-trash3"></i>
+                    </button>
                     <span class="d-flex align-items-center gap-1">
                         {% if detection.sugerencia_ia %}
                         <button type="button" class="btn btn-sm btn-outline-secondary btn-ver-prediccion"
@@ -131,11 +136,6 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
                         <button type="button" class="btn btn-sm btn-outline-secondary btn-abrir-modal"
                                 data-id="{{ detection.pk }}" title="Pantalla completa">
                             <i class="bi bi-arrows-fullscreen"></i>
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger btn-eliminar"
-                                data-id="{{ detection.pk }}" data-nombre="{{ detection.original_filename }}"
-                                title="Eliminar registro">
-                            <i class="bi bi-trash3"></i>
                         </button>
                     </span>
                     <span class="seleccion-dot" aria-hidden="true"><i class="bi bi-check"></i></span>
