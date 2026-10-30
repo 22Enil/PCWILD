@@ -127,3 +127,51 @@ class SubidaVideoTests(BaseConMiembro):
 
 
 from .models import Station, TrapProject  # noqa: E402
+
+
+# --- Pieza 2: card de video y hover-playback ----------------------------------
+
+class CardVideoTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="CardVideo", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def test_tarjeta_de_video_tiene_video_y_play(self):
+        buffer = io.BytesIO()
+        # nombre .mp4 directo (sin conversión necesaria en el test)
+        from django.core.files.uploadedfile import SimpleUploadedFile as SUF
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            self.station.detections.create(
+                image=SUF("clip.mp4", b"mp4", content_type="video/mp4")
+            )
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "video-hover")
+        self.assertContains(response, "video-play-icon")
+        self.assertContains(response, "preload=")  # portada sin descargar todo
+        # la imagen con lupa NO aparece para videos (el JS de la lupa
+        # menciona .zoom-target: la aguja segura es el markup del img)
+        self.assertNotContains(response, 'class="card-img-top zoom-target"')
+
+    def test_json_del_modal_marca_video(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile as SUF
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            self.station.detections.create(
+                image=SUF("clip.mp4", b"mp4", content_type="video/mp4")
+            )
+        url = reverse(
+            "core:station-records-json",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+        datos = self.client.get(url).json()
+        self.assertTrue(datos["registros"][0]["video"])

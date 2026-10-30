@@ -1523,6 +1523,7 @@ def station_records_json(request, pk, station_pk):
         {
             "id": d.pk,
             "url": d.image.url if d.image else None,
+            "video": d.es_video,
             "filename": d.original_filename or "",
             "label_id": str(d.label_id) if d.label_id else "none",
             "label": (

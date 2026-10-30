@@ -359,6 +359,7 @@
             <i class="bi bi-chevron-left"></i>
         </button>
         <img id="modalImagen" class="modal-imagen" alt="Registro">
+        <video id="modalVideo" class="modal-imagen d-none" controls playsinline></video>
         <button class="modal-nav modal-next" id="modalNext" type="button" aria-label="Siguiente">
             <i class="bi bi-chevron-right"></i>
         </button>
@@ -638,6 +639,20 @@
         // Tras cada swap (ciclo individual o lote) re-sincronizar selección
         document.body.addEventListener("htmx:afterSettle", refrescarUI);
 
+        // --- Video en cards (T3): hover reproduce mudo, salir pausa y
+        // rebobina (delegado: las tarjetas se re-renderizan solas).
+        document.addEventListener("mouseover", function (ev) {
+            const video = ev.target.closest(".video-hover");
+            if (video) video.play().catch(function () {});
+        });
+        document.addEventListener("mouseout", function (ev) {
+            const video = ev.target.closest(".video-hover");
+            if (video && !video.paused) {
+                video.pause();
+                video.currentTime = 0;
+            }
+        });
+
         // --- Wizard de reloj del corte (T2): los radios de modo muestran
         // su grupo de campos y su ayuda contextual. Delegado en body para
         // sobrevivir a los swaps del panel de cortes.
@@ -820,7 +835,18 @@
 
         function pintarModal() {
             const registro = registroActualModal();
-            document.getElementById("modalImagen").src = registro.url || IMG_POR_DEFECTO;
+            const esVideo = !!registro.video;
+            document.getElementById("modalImagen").classList.toggle("d-none", esVideo);
+            document.getElementById("modalImagen").src = esVideo ? "" : (registro.url || IMG_POR_DEFECTO);
+            const videoEl = document.getElementById("modalVideo");
+            videoEl.classList.toggle("d-none", !esVideo);
+            if (esVideo) {
+                if (videoEl.src !== registro.url) videoEl.src = registro.url;
+                videoEl.load();
+            } else {
+                videoEl.pause();
+                videoEl.removeAttribute("src");
+            }
             document.getElementById("modalArchivo").textContent = registro.filename || "—";
             const badge = document.getElementById("modalBadge");
             badge.dataset.labelId = registro.label_id;
@@ -871,6 +897,8 @@
         }
 
         function cerrarModal() {
+            const videoEl = document.getElementById("modalVideo");
+            if (videoEl) { videoEl.pause(); videoEl.removeAttribute("src"); }
             modal.classList.add("d-none");
             document.getElementById("sidebarModal").style.display = "none";
             sidebar.style.visibility = "";  // el Sidebar de la página vuelve

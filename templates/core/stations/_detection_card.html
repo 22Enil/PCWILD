@@ -11,7 +11,16 @@ base: esta tarjeta siempre se re-renderiza desde Detection.
          data-url="{% url 'core:assign-label' trap_project.pk station.pk detection.pk %}"
          title="Clic: seleccionar · Clic en la etiqueta: ciclar · ⛶ pantalla completa"
          {% if detection.label.color %}style="border: 2px solid {{ detection.label.color }}"{% endif %}>
-        {% if detection.image %}
+        {% if detection.es_video %}
+            <div class="image-container video-container position-relative">
+                <video src="{{ detection.image.url }}" class="card-img-top video-hover"
+                       muted playsinline preload="metadata"
+                       style="height: 170px; object-fit: cover; background: #000;">
+                </video>
+                <span class="video-play-icon position-absolute top-50 start-50 translate-middle"
+                      aria-hidden="true"><i class="bi bi-play-circle-fill"></i></span>
+            </div>
+        {% elif detection.image %}
             <div class="image-container">
                 <img src="{{ detection.image.url }}" class="card-img-top zoom-target"
                      alt="{{ detection.original_filename }}"
