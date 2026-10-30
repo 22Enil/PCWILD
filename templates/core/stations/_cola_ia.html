@@ -1,12 +1,13 @@
 {% load static %}
 {% comment %}
 Tira de cola de IA (T3, diseño de Enil): nada corre tras el telón —
-en cola / trabajando con cuenta atrás / al día / sin procesar / IA no
-pudo (agotó sus 2 intentos: etiquetado manual). Con trabajo activo se
-refresca sola cada 3 s (hx-select sobre sí misma).
+en cola / trabajando con cuenta atrás / al día / sin procesar. Con
+trabajo activo se refresca sola cada 3 s. data-cola-activa alimenta la
+transición que refresca la galería al terminar (feedback de Enil).
 {% endcomment %}
 
 <span class="small text-soft d-inline-flex align-items-center gap-2 ms-2" id="colaIA"
+      data-cola-activa="{{ cola_activa|yesno:'1,0' }}"
       {% if cola_activa %}hx-get="{% url 'core:station-detail' trap_project.pk station.pk %}"
       hx-trigger="every 3s" hx-select="#colaIA" hx-swap="outerHTML"{% endif %}>
     {% if cola_procesando %}
@@ -27,11 +28,5 @@ refresca sola cada 3 s (hx-select sobre sí misma).
             title="Vuelve a la cola lo no resuelto; si no hay trabajador vivo, lo arranca. Solo se re-analizan registros sin predicción y con intentos disponibles">
         Reintentar {{ cola_fallidos|add:cola_errores }}
     </button>
-    {% endif %}
-    {% if cola_nopudo > 0 %}
-    <span title="Registros que agotaron sus 2 intentos de IA: etiquétalos a mano">
-        <i class="bi bi-x-octagon text-danger" aria-hidden="true"></i>
-        IA no pudo con {{ cola_nopudo }}
-    </span>
     {% endif %}
 </span>

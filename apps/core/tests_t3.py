@@ -659,13 +659,17 @@ class TopeIntentosTests(BaseConMiembro):
         registros = [x for x in r.json()["registros"] if x["id"] == self.d.pk]
         self.assertEqual(registros, [])
 
-    def test_agotado_muestra_ia_no_pudo_y_sin_boton(self):
+    def test_agotado_no_muestra_ni_linea_roja_ni_boton(self):
+        """Feedback de Enil: el agotado queda como pendiente manual, sin
+        línea 'IA no pudo' — menos ruido en la tira."""
         self._fallo(); self._fallo()
         self.j.estado = "hecho"; self.j.fallos = [{"detection_id": self.d.pk, "error": "mal"}]
         self.j.save()
         r = self.client.get(self.url_detalle)
-        self.assertContains(r, "IA no pudo con 1")
+        self.assertNotContains(r, "IA no pudo")
         self.assertNotContains(r, "Reintentar")
+        # el atributo de transición sigue presente para el refresco
+        self.assertContains(r, "data-cola-activa")
 
 
 class ReintentarDetonanteTests(BaseConMiembro):

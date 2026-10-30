@@ -654,6 +654,27 @@
             }
         });
 
+        // --- Transición de la cola de IA (T3, feedback de Enil): cuando
+        // la tira pasa de activa a terminada ("trabajando..." -> "al día"),
+        // la galería y la barra de acciones se refrescan solas — la nueva
+        // sugerencia aparece sin recargar la página.
+        let colaIAActiva = document.getElementById("colaIA")?.dataset.colaActiva === "1";
+        document.body.addEventListener("htmx:afterSettle", function (ev) {
+            if (ev.target.id !== "colaIA") return;
+            const activaAhora = ev.target.dataset.colaActiva === "1";
+            if (colaIAActiva && !activaAhora) {
+                const url = location.pathname + location.search;
+                htmx.ajax("GET", url, {
+                    target: "#galeriaRegistros", swap: "outerHTML", select: "#galeriaRegistros",
+                }).then(function () {
+                    htmx.ajax("GET", url, {
+                        target: "#accionesEstacion", swap: "outerHTML", select: "#accionesEstacion",
+                    });
+                });
+            }
+            colaIAActiva = activaAhora;
+        });
+
         // --- Wizard de reloj del corte (T2): los radios de modo muestran
         // su grupo de campos y su ayuda contextual. Delegado en body para
         // sobrevivir a los swaps del panel de cortes.
