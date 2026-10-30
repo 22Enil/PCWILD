@@ -70,6 +70,11 @@ urlpatterns = [
         name="bulk-assign-label",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/eliminar-lote/",
+        views.eliminar_lote,
+        name="eliminar-lote",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/registros.json",
         views.station_records_json,
         name="station-records-json",

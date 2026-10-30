@@ -104,6 +104,10 @@
                             {{ validados_estacion }} de {{ total_estacion }} validados
                         </span>
                         <span id="contadorSeleccion" class="badge text-bg-primary d-none"></span>
+                        <button type="button" id="btnEliminarLote" class="btn btn-sm btn-outline-danger d-none"
+                                title="Eliminar seleccionadas">
+                            <i class="bi bi-trash3"></i>
+                        </button>
                         <div class="btn-group btn-group-sm" role="group" aria-label="Filtrar por estado">
                             <a href="?estado=todos" class="btn btn-outline-secondary {% if estado == 'todos' %}active{% endif %}">Todos</a>
                             <a href="?estado=pendientes" class="btn btn-outline-secondary {% if estado == 'pendientes' %}active{% endif %}">Pendientes</a>
@@ -492,6 +496,14 @@
                 }
             }
 
+            // E2: el botón de eliminar en lote vive junto al contador
+            const btnLote = document.getElementById("btnEliminarLote");
+            if (btnLote) {
+                btnLote.classList.toggle("d-none", seleccion.size === 0);
+                btnLote.title = "Eliminar "
+                    + seleccion.size + " seleccionada" + (seleccion.size !== 1 ? "s" : "");
+            }
+
             // Espejo: 1 seleccionado → sidebar refleja SU etiqueta; N/0 → sin foco
             if (seleccion.size === 1) {
                 const card = tarjetas().find(function (c) {
@@ -643,10 +655,15 @@
             }
 
             // 4) Clic en blanco (ni tarjeta ni sidebar ni modales) → des-seleccionar
+            //    Los diálogos Swal no son blanco: sus clics burbujean hasta
+            //    aquí y vaciarían la selección en mitad de una confirmación.
+            //    (El botón de lote, igual: se excluye o muere su propia acción.)
             if (
                 !ev.target.closest("#sidebarEtiquetas") &&
                 !ev.target.closest(".modal") &&
-                !ev.target.closest("#modalPantalla")
+                !ev.target.closest("#modalPantalla") &&
+                !ev.target.closest(".swal2-container") &&
+                !ev.target.closest("#btnEliminarLote")
             ) {
                 if (seleccion.size > 0) {
                     seleccion.clear();
@@ -756,6 +773,26 @@
         const baseEliminar = "{% url 'core:eliminar-deteccion' trap_project.pk station.pk 0 %}".replace("/0/eliminar/", "/__ID__/eliminar/");
         const urlEliminar = (id) => baseEliminar.replace("__ID__", id);
 
+        // Ajuste 2 (E2): eliminar la selección completa
+        const urlLoteEliminar = "{% url 'core:eliminar-lote' trap_project.pk station.pk %}";
+
+        // Contadores de la barra al momento (la verdad sigue siendo el
+        // servidor, que los recalcula en la próxima carga)
+        function ajustarContadores(deltaTotal, deltaValidados) {
+            const cuenta = document.getElementById("cuentaRegistros");
+            if (cuenta) {
+                cuenta.dataset.total = Math.max(0, +cuenta.dataset.total - deltaTotal);
+                cuenta.textContent = "(" + cuenta.dataset.total + ")";
+            }
+            const cont = document.getElementById("contadorValidados");
+            if (cont) {
+                cont.dataset.total = Math.max(0, +cont.dataset.total - deltaTotal);
+                cont.dataset.validados = Math.max(0, +cont.dataset.validados - deltaValidados);
+                cont.textContent = cont.dataset.validados + " de "
+                    + cont.dataset.total + " validados";
+            }
+        }
+
         // El diálogo pregunta la INTENCIÓN (acuerdo con Enil):
         // - Liberar espacio: el registro sí existió (vacíos) — archivo
         //   fuera, dato en la base para análisis y estadísticas.
@@ -816,22 +853,90 @@
                 seleccion.delete(String(id));
                 refrescarUI();
                 refrescarBotonIA();  // puede haber un pendiente menos
-                const cuenta = document.getElementById("cuentaRegistros");
-                if (cuenta) {
-                    cuenta.dataset.total = Math.max(0, +cuenta.dataset.total - 1);
-                    cuenta.textContent = "(" + cuenta.dataset.total + ")";
-                }
-                const cont = document.getElementById("contadorValidados");
-                if (cont) {
-                    cont.dataset.total = Math.max(0, +cont.dataset.total - 1);
-                    if (eraValidado) {
-                        cont.dataset.validados = Math.max(0, +cont.dataset.validados - 1);
-                    }
-                    cont.textContent = cont.dataset.validados + " de "
-                        + cont.dataset.total + " validados";
-                }
+                ajustarContadores(1, eraValidado ? 1 : 0);
             });
         }
+
+        // E2: eliminación masiva sobre la selección — el MISMO diálogo
+        // de dos intenciones, aplicado a todos los seleccionados.
+        // Los ids se capturan ANTES de los diálogos: nada que pase en
+        // medio (clics de Swal incluidos) cambia lo que se va a eliminar.
+        async function eliminarSeleccion() {
+            const ids = [...seleccion];
+            const n = ids.length;
+            if (!n) return;
+            const plural = n !== 1 ? "s" : "";
+            const eleccion = await Swal.fire({
+                title: "Eliminar " + n + " registro" + plural + " seleccionado" + plural,
+                html: "<div class='text-start'>"
+                    + "<b>Liberar espacio</b> — se eliminan los archivos; los registros "
+                    + "quedan en la base del proyecto para análisis y estadísticas."
+                    + "<br><br>"
+                    + "<b>Eliminar definitivamente</b> — se borra todo (archivos y "
+                    + "datos), como si nunca se hubieran subido. Para errores de carga."
+                    + "</div>",
+                icon: "warning",
+                showCancelButton: true,
+                cancelButtonText: "Cancelar",
+                confirmButtonText: "Liberar espacio",
+                confirmButtonColor: "#198754",
+                showDenyButton: true,
+                denyButtonText: "Eliminar definitivamente",
+                denyButtonColor: "#dc3545",
+                focusCancel: true,
+            });
+            let modo = null;
+            if (eleccion.isConfirmed) modo = "liberar";
+            else if (eleccion.isDenied) modo = "definitivo";
+            else return;
+
+            if (modo === "definitivo") {
+                const seguro = await Swal.fire({
+                    title: "¿Eliminar para siempre?",
+                    text: n + " registro" + plural + " desaparecerán por completo, "
+                        + "incluido su historial. Esta acción no se puede deshacer.",
+                    icon: "error",
+                    showCancelButton: true,
+                    confirmButtonText: "Sí, eliminar todo",
+                    confirmButtonColor: "#dc3545",
+                    cancelButtonText: "Cancelar",
+                });
+                if (!seguro.isConfirmed) return;
+            }
+
+            // Cuántos de la selección estaban validados (para los
+            // contadores de la barra, antes de que las cards desaparezcan)
+            const ids = [...seleccion];
+            let validadosSel = 0;
+            ids.forEach(function (idSel) {
+                const c = document.getElementById("det-" + idSel);
+                if (c && c.querySelector(".detection-badge.bg-success, .detection-badge[style]")) {
+                    validadosSel++;
+                }
+            });
+            const page = new URLSearchParams(location.search).get("page") || "1";
+            htmx.ajax("POST", urlLoteEliminar, {
+                target: "#galeriaRegistros",
+                swap: "outerHTML",
+                values: {
+                    modo: modo,
+                    detection_ids: ids.join(","),
+                    page: page,
+                    estado: estadoActual,
+                },
+            }).then(function () {
+                seleccion.clear();
+                refrescarUI();
+                refrescarBotonIA();
+                ajustarContadores(ids.length, validadosSel);
+            });
+        }
+
+        // DELEGADO en body: el botón de la barra aparece/desaparece con
+        // la selección (refrescarUI) y nunca se re-renderiza por HTMX.
+        document.body.addEventListener("click", function (ev) {
+            if (ev.target.closest("#btnEliminarLote")) eliminarSeleccion();
+        });
 
         function pendientesConSugerencia() {
             return tarjetas().filter(function (card) {
@@ -893,6 +998,18 @@
         });
 
         document.body.addEventListener("ia:aceptada", refrescarBotonIA);
+
+        // E2: resumen del lote de eliminación (conteo real del servidor)
+        document.body.addEventListener("registros:eliminados", function (ev) {
+            const d = ev.detail || {};
+            toastIA.fire({
+                icon: d.modo === "liberar" ? "success" : "warning",
+                title: (d.n || 0) + " registro(s) "
+                    + (d.modo === "liberar"
+                        ? "liberados — el dato queda en la base"
+                        : "eliminados definitivamente"),
+            });
+        });
 
         const toastIA = Swal.mixin({
             toast: true, position: "top-end", showConfirmButton: false, timer: 4000,

@@ -964,6 +964,79 @@ def _borrar_archivos_registro(detection):
 
 @project_member_required()
 @require_POST
+def eliminar_lote(request, pk, station_pk):
+    """Elimina VARIOS registros a la vez (Ajuste 2, E2: la selección).
+
+    Mismas dos intenciones que el individual (liberar espacio /
+    definitivo) aplicadas a todos los ids enviados. Solo registros
+    vivos: un id liberado rompe la cuenta → 404 (regla del lote de
+    etiquetado). La respuesta es la rejilla re-renderizada + evento
+    con el resumen para el toast.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+
+    modo = request.POST.get("modo", "")
+    if modo not in ("liberar", "definitivo"):
+        return HttpResponse("Modo inválido", status=400)
+
+    ids_crudos = [x for x in request.POST.get("detection_ids", "").split(",") if x]
+    if not ids_crudos:
+        return HttpResponse("No se recibieron registros", status=400)
+    try:
+        ids = [int(x) for x in ids_crudos]
+    except ValueError:
+        return HttpResponse("Ids inválidos", status=400)
+
+    detections = Detection.objects.filter(
+        station=station, pk__in=ids, eliminado_en__isnull=True
+    )
+    if detections.count() != len(set(ids)):
+        return HttpResponse("Registro no encontrado", status=404)
+
+    detections = list(detections)
+    for detection in detections:
+        _borrar_archivos_registro(detection)
+
+    if modo == "liberar":
+        sello = timezone.now()
+        for detection in detections:
+            detection.eliminado_en = sello
+            detection.image = None
+        Detection.objects.bulk_update(detections, ["eliminado_en", "image"])
+    else:
+        for detection in detections:
+            detection.delete()
+
+    if request.headers.get("HX-Request"):
+        page = request.POST.get("page") or "1"
+        estado = request.POST.get("estado", "todos")
+        queryset = _detections_con_sugerencia(station)
+        if estado == "pendientes":
+            queryset = queryset.filter(is_validated=False)
+        elif estado == "validados":
+            queryset = queryset.filter(is_validated=True)
+        paginator = Paginator(queryset, 12)
+        response = render(
+            request,
+            "core/stations/_gallery_grid.html",
+            {
+                "detections": paginator.get_page(page),
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+            },
+        )
+        response["HX-Trigger"] = json.dumps(
+            {"registros:eliminados": {"n": len(detections), "modo": modo}}
+        )
+        return response
+
+    messages.success(request, f"{len(detections)} registro(s) eliminados ({modo})")
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+@project_member_required()
+@require_POST
 def bulk_assign_label(request, pk, station_pk):
     """Asigna una etiqueta a varios registros a la vez (selección múltiple).
 

@@ -1152,6 +1152,8 @@ class EliminarRegistroTests(BaseConMiembro):
         # El botón de eliminar existe en la mini-barra del card
         self.assertContains(response, "btn-eliminar")
         self.assertContains(response, 'title="Eliminar registro"')
+        # E2: botón de eliminación en lote en la barra (oculto sin selección)
+        self.assertContains(response, 'id="btnEliminarLote"')
 
     def test_claim_no_entrega_liberados(self):
         from .models import DetectionJob
@@ -1170,3 +1172,76 @@ class EliminarRegistroTests(BaseConMiembro):
         datos = response.json()
         self.assertIsNotNone(datos["trabajo"])
         self.assertEqual(datos["registros"], [])
+
+    # --- E2: eliminación masiva sobre la selección ---------------------------
+
+    def url_lote(self):
+        return reverse(
+            "core:eliminar-lote",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def test_lote_liberar_sella_todos_y_devuelve_evento(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            d1 = self.crear_deteccion(nombre="lote1.jpg")
+            d2 = self.crear_deteccion(validada=False, nombre="lote2.jpg")
+            rutas = [d1.image.name, d2.image.name]
+
+            response = self.client.post(
+                self.url_lote(),
+                {"modo": "liberar", "detection_ids": f"{d1.pk},{d2.pk}"},
+                headers={"HX-Request": "true"},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("registros:eliminados", response["HX-Trigger"])
+            self.assertIn('"n": 2', response["HX-Trigger"])
+
+            for deteccion in (d1, d2):
+                deteccion.refresh_from_db()
+                self.assertIsNotNone(deteccion.eliminado_en)
+                self.assertFalse(deteccion.image)
+            for ruta in rutas:
+                self.assertFalse(default_storage.exists(ruta))
+
+    def test_lote_definitivo_borra_todo(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            d1 = self.crear_deteccion(nombre="lote3.jpg")
+            d2 = self.crear_deteccion(nombre="lote4.jpg")
+            pks = [d1.pk, d2.pk]
+
+            response = self.client.post(
+                self.url_lote(),
+                {"modo": "definitivo", "detection_ids": f"{d1.pk},{d2.pk}"},
+                headers={"HX-Request": "true"},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(self.Detection.objects.filter(pk__in=pks).exists())
+
+    def test_lote_con_id_liberado_rechazado(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            d1 = self.crear_deteccion(nombre="vieja.jpg")
+            d2 = self.crear_deteccion(nombre="nueva.jpg")
+            self.client.post(self.url_eliminar(d1), {"modo": "liberar"})
+
+            response = self.client.post(
+                self.url_lote(),
+                {"modo": "liberar", "detection_ids": f"{d1.pk},{d2.pk}"},
+                headers={"HX-Request": "true"},
+            )
+            self.assertEqual(response.status_code, 404)
+            d2.refresh_from_db()
+            self.assertIsNone(d2.eliminado_en)  # el lote no se aplicó a medias
+
+    def test_lote_sin_ids_o_modo_malo_rechazado(self):
+        deteccion = self.crear_deteccion()
+        for datos in (
+            {"modo": "liberar", "detection_ids": ""},
+            {"modo": "otra-cosa", "detection_ids": str(deteccion.pk)},
+            {"modo": "liberar", "detection_ids": "abc"},
+        ):
+            response = self.client.post(
+                self.url_lote(), datos, headers={"HX-Request": "true"}
+            )
+            self.assertEqual(response.status_code, 400)
+        deteccion.refresh_from_db()
+        self.assertIsNone(deteccion.eliminado_en)
