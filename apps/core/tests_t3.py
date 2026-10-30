@@ -504,3 +504,64 @@ class ReintentarTotalTests(BaseConMiembro):
         self.client.post(self.url, headers={"HX-Request": "true"})
         trabajo.refresh_from_db()
         self.assertEqual(trabajo.fallos, [])
+
+
+# --- Resiliencia B: tira con cuenta atrás y estados -----------------------------
+
+class TiraResilienteTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="TiraRes", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+        )
+
+    def _job(self, estado="pendiente", **kwargs):
+        d1 = Detection.objects.create(station=self.station)
+        d2 = Detection.objects.create(station=self.station)
+        j = self.station.detection_jobs.create(estado=estado, total=2, **kwargs)
+        j.detections.set([d1, d2])
+        return j, d1, d2
+
+    def test_en_cola_sin_trabajador(self):
+        self._job()
+        r = self.client.get(self.url_detalle)
+        self.assertContains(r, "2 en cola")
+        # con trabajo activo la tira se refresca sola
+        self.assertContains(r, "hx-trigger=")
+
+    def test_trabajando_con_cuenta_atras(self):
+        j, d1, d2 = self._job(estado="procesando", started_at=_tz.now())
+        _Pred.objects.create(detection=d1, model_name="m", label="x", confidence=0.5)
+        r = self.client.get(self.url_detalle)
+        self.assertContains(r, "trabajando 1/2")
+
+    def test_al_dia(self):
+        r = self.client.get(self.url_detalle)
+        self.assertContains(r, "al día")
+        self.assertNotContains(r, "Reintentar")
+
+    def test_fallidos_muestran_reintentar(self):
+        j, d1, d2 = self._job(estado="hecho")
+        j.fallos = [{"detection_id": d1.pk, "error": "corrupto"}]
+        j.save()
+        r = self.client.get(self.url_detalle)
+        self.assertContains(r, "1 sin procesar")
+        self.assertContains(r, "Reintentar 1")
+
+    def test_procesando_reciente_no_muestra_reintentar(self):
+        self._job(estado="procesando", started_at=_tz.now())
+        r = self.client.get(self.url_detalle)
+        self.assertNotContains(r, "Reintentar")
+
+    def test_procesando_estancado_si_muestra(self):
+        hace_rato = _tz.now() - _td(minutes=11)
+        self._job(estado="procesando", started_at=hace_rato)
+        r = self.client.get(self.url_detalle)
+        self.assertContains(r, "Reintentar")

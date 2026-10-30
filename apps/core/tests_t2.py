@@ -401,7 +401,7 @@ class SugerenciaIATests(BaseConMiembro):
         job = self.station.detection_jobs.create()
         job.detections.set([Detection.objects.create(station=self.station)])
         response = self.client.get(self.url_detalle)
-        self.assertContains(response, "1 pendiente")
+        self.assertContains(response, "1 en cola")
         self.assertContains(response, "id=\"colaIA\"")
 
     def test_reintentar_devuelve_errores_a_pendiente(self):

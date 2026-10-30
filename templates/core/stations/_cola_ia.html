@@ -1,27 +1,30 @@
 {% load static %}
 {% comment %}
-Parcial de la tira de cola de IA (T2 Pieza 5). El wrapper colaIA vive
-DENTRO del parcial (lección del ancla): el reintento re-renderiza solo
-esta tira. Los estados salen de la base; si no hay trabajos, no se ve.
+Tira de cola de IA (T3, diseño de Enil): nada corre tras el telón —
+en cola / trabajando con cuenta atrás / al día / sin procesar. Con
+trabajo activo se refresca sola cada 3 s (hx-select sobre sí misma).
 {% endcomment %}
 
-<span class="small text-soft d-inline-flex align-items-center gap-2 ms-2" id="colaIA">
-    {% if total %}
-        <i class="bi bi-cpu" aria-hidden="true"></i> IA:
-        {% if procesando %}
-            {{ procesando }} en proceso
-        {% elif pendientes %}
-            {{ pendientes }} pendiente{{ pendientes|pluralize }}
-        {% else %}
-            al día
-        {% endif %}
-        {% if errores %}
-        <button type="button" class="btn btn-sm btn-outline-warning py-0"
-                hx-post="{% url 'core:cola-reintentar' trap_project.pk station.pk %}"
-                hx-target="#colaIA" hx-swap="outerHTML"
-                title="Los trabajos con error vuelven a la cola">
-            Reintentar {{ errores }}
-        </button>
-        {% endif %}
+<span class="small text-soft d-inline-flex align-items-center gap-2 ms-2" id="colaIA"
+      {% if cola_activa %}hx-get="{% url 'core:station-detail' trap_project.pk station.pk %}"
+      hx-trigger="every 3s" hx-select="#colaIA" hx-swap="outerHTML"{% endif %}>
+    {% if cola_procesando %}
+        <i class="bi bi-cpu" aria-hidden="true"></i> IA: trabajando {{ cola_restantes }}/{{ cola_total }}
+        <span class="spinner-border spinner-border-sm text-secondary" aria-hidden="true"></span>
+    {% elif cola_activa %}
+        <i class="bi bi-hourglass-split" aria-hidden="true"></i> IA: {{ cola_restantes }} en cola
+    {% elif cola_mostrar_reintentar %}
+        <i class="bi bi-exclamation-triangle text-warning" aria-hidden="true"></i>
+        IA: {{ cola_fallidos|add:cola_errores }} sin procesar
+    {% else %}
+        <i class="bi bi-check2-circle" aria-hidden="true"></i> IA: al día
+    {% endif %}
+    {% if cola_mostrar_reintentar %}
+    <button type="button" class="btn btn-sm btn-outline-warning py-0"
+            hx-post="{% url 'core:cola-reintentar' trap_project.pk station.pk %}"
+            hx-target="#colaIA" hx-swap="outerHTML"
+            title="Errores y trabajos colgados vuelven a la cola; solo se re-analizan los registros sin predicción">
+        Reintentar {{ cola_fallidos|add:cola_errores }}
+    </button>
     {% endif %}
 </span>

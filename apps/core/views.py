@@ -495,13 +495,54 @@ def _detections_con_sugerencia(station):
 
 
 def _contexto_cola(station):
-    """Conteo de trabajos de IA por estado para la tira de la cola."""
-    return station.detection_jobs.aggregate(
-        total=Count("pk"),
-        pendientes=Count("pk", filter=Q(estado="pendiente")),
-        procesando=Count("pk", filter=Q(estado="procesando")),
-        errores=Count("pk", filter=Q(estado="error")),
+    """Estado de la cola para la tira (resiliencia, diseño de Enil).
+
+    Nada corre tras el telón: siempre se ve en cola / trabajando con
+    cuenta atrás / al día / sin procesar. El botón Reintentar aparece
+    con fallos o errores, o si un trabajo en proceso lleva más de
+    10 minutos estancado (un video largo legítimo no debe parecer muerto).
+    """
+    trabajos = list(station.detection_jobs.order_by("-created_at")[:50])
+    activos = [t for t in trabajos if t.estado in ("pendiente", "procesando")]
+    en_proceso = [t for t in trabajos if t.estado == "procesando"]
+
+    restantes = 0
+    lote_en_proceso = 0
+    if activos:
+        base = Detection.objects.filter(jobs__in=[t.pk for t in activos]).distinct()
+        restantes = base.filter(predictions__isnull=True).distinct().count()
+        # el "X/Y" es el lote que el trabajador tiene entre manos (los
+        # hechos de jobs zombis no inflan la cuenta)
+        lote_en_proceso = Detection.objects.filter(
+            jobs__in=[t.pk for t in en_proceso]
+        ).distinct().count() if en_proceso else restantes
+    total = max(lote_en_proceso, restantes)
+
+    fallidos = 0
+    for t in trabajos:
+        for fallo in t.fallos:
+            sigue_sin = not Detection.objects.filter(
+                pk=fallo.get("detection_id"), predictions__isnull=False
+            ).exists()
+            if sigue_sin:
+                fallidos += 1
+    errores = sum(1 for t in trabajos if t.estado == "error")
+
+    LIMITE_ESTANCADO_SEG = 600
+    estancado = any(
+        t.started_at
+        and (timezone.now() - t.started_at).total_seconds() > LIMITE_ESTANCADO_SEG
+        for t in en_proceso
     )
+    return {
+        "cola_activa": bool(activos),
+        "cola_procesando": bool(en_proceso),
+        "cola_total": total,
+        "cola_restantes": restantes,
+        "cola_fallidos": fallidos,
+        "cola_errores": errores,
+        "cola_mostrar_reintentar": errores > 0 or fallidos > 0 or estancado,
+    }
 
 
 class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailView):

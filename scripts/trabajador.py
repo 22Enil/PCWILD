@@ -309,7 +309,8 @@ def procesar_trabajo(base, token, datos, pausa):
           f"{len(datos['registros'])} registro(s), muestreo de video: {modo_video}, "
           f"exif recuperados: {datos.get('exif_recuperados', 0)}")
 
-    resultados = []
+    url_registro = f"{base}/api/trabajador/registro/"
+    entregadas = 0
     for registro in datos["registros"]:
         ruta_temp = None
         try:
@@ -330,12 +331,24 @@ def procesar_trabajo(base, token, datos, pausa):
             else:
                 predicciones = cascada(ruta_temp)
 
-            for prediccion in predicciones:
-                resultados.append({"detection_id": registro["id"], **prediccion})
+            resultados = [{"detection_id": registro["id"], **p} for p in predicciones]
+            post_json(url_registro, token, {
+                "job_id": trabajo["id"], "detection_id": registro["id"],
+                "ok": True, "resultados": resultados,
+            })
+            entregadas += len(resultados)
             resumen = ", ".join(p["label"] for p in predicciones) or "sin detecciones"
             print(f"  registro {registro['id']} -> {resumen}")
-        except Exception as error:  # un registro no tumba el trabajo
-            print(f"  registro {registro['id']} ERROR: {error}")
+        except Exception as error:  # un registro no tumba el trabajo:
+            # se salta, se reporta con motivo y sigue el siguiente
+            try:
+                post_json(url_registro, token, {
+                    "job_id": trabajo["id"], "detection_id": registro["id"],
+                    "ok": False, "error": str(error)[:300],
+                })
+            except Exception:
+                pass
+            print(f"  registro {registro['id']} FALLÓ: {error}")
         finally:
             if ruta_temp and os.path.exists(ruta_temp):
                 os.remove(ruta_temp)
@@ -344,10 +357,9 @@ def procesar_trabajo(base, token, datos, pausa):
     cierre = post_json(
         f"{base}/api/trabajador/resultados/",
         token,
-        {"job_id": trabajo["id"], "estado": "hecho", "resultados": resultados},
+        {"job_id": trabajo["id"], "estado": "hecho", "resultados": []},
     )
-    print(f"[trabajo {trabajo['id']}] cerrado: "
-          f"{cierre['predicciones']} predicción(es) guardadas")
+    print(f"[trabajo {trabajo['id']}] cerrado: {entregadas} predicción(es) guardadas")
 
 
 def main():
