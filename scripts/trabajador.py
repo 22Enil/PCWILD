@@ -131,7 +131,8 @@ def cascada(ruta_imagen, umbral_persona=None, umbral_especies=None):
 
     if 0 not in clases_vacio:  # sin Objeto: ¿vacio explícito o nada?
         if 1 in clases_vacio:
-            return [_prediccion(resultado_vacio, [], "vacio", MODELO_VACIO_ID, MODELO_VACIO_VER)]
+            return [_prediccion(resultado_vacio, [], _etiqueta_unica("vacio"),
+                                "vacio", MODELO_VACIO_ID, MODELO_VACIO_VER)]
         return []  # ni objeto ni vacio: sin detecciones confiables
 
     cajas_objeto = [c for c in resultado_vacio.boxes if int(c.cls) == 0]
