@@ -333,6 +333,7 @@
                     <img id="predImagen" alt="Registro con cajas de la predicción"
                          class="img-fluid" style="max-height: 60vh; object-fit: contain;">
                 </div>
+                <p class="small text-soft mb-1 d-none" id="predNotaVideo"></p>
                 <h6 class="small text-soft mb-1">Cadena de modelos (la última es la sugerencia):</h6>
                 <ul class="list-group list-group-flush small" id="predLista"></ul>
             </div>
@@ -1013,6 +1014,13 @@
             const datos = await respuesta.json();
 
             document.getElementById("predArchivo").textContent = datos.archivo || "—";
+            const notaVideo = document.getElementById("predNotaVideo");
+            if (datos.segundo_ganador !== null && datos.segundo_ganador !== undefined) {
+                notaVideo.textContent = "Overlay sobre el fotograma ganador (segundo " + datos.segundo_ganador + ")";
+                notaVideo.classList.remove("d-none");
+            } else {
+                notaVideo.classList.add("d-none");
+            }
             document.getElementById("predImagen").src =
                 urlPred(id).replace("prediccion.json", "prediccion/imagen/") +
                 "?t=" + Date.now();

@@ -128,6 +128,9 @@ class SubidaVideoTests(BaseConMiembro):
 
 
 from .models import Station, TrapProject  # noqa: E402
+from django.core.files.storage import default_storage as _storage_t3  # noqa: E402
+from PIL import Image as _PILImage  # noqa: E402
+from .tests_t2 import crear_prediction  # noqa: E402
 
 
 # --- Pieza 2: card de video y hover-playback ----------------------------------
@@ -694,3 +697,72 @@ class ReintentarDetonanteTests(BaseConMiembro):
         with patch("apps.core.views._arrancar_trabajador", return_value=True) as arrancar:
             self.client.post(self.url, headers={"HX-Request": "true"})
         arrancar.assert_not_called()
+
+
+# --- Pieza 5: Ver predicción de video (fotograma ganador) ----------------------
+
+@unittest.skipUnless(HAY_FFMPEG, "ffmpeg no está instalado")
+class VerPrediccionVideoTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        from .video import convertir_a_mp4
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="VerPredVideo", project_type="monitoreo",
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        media_temp = tempfile.mkdtemp()
+        self.override = override_settings(MEDIA_ROOT=media_temp)
+        self.override.enable()
+        ruta_avi = generar_avi(duracion=3)
+        mp4 = convertir_a_mp4(ruta_avi)
+        from django.core.files.uploadedfile import SimpleUploadedFile as SUF
+        self.detection = self.station.detections.create(
+            image=SUF("clip.mp4", mp4, content_type="video/mp4")
+        )
+        crear_prediction(self.detection, label="gray_fox", confidence=0.9,
+            bboxes=[{"x": 0.2, "y": 0.2, "w": 0.4, "h": 0.4,
+                     "label": "gray_fox", "conf": 0.9}],
+            detalle={"modo": "1s", "fotogramas": [
+                {"seg": 1, "detecciones": [
+                    {"x": 0.2, "y": 0.2, "w": 0.4, "h": 0.4,
+                     "label": "gray_fox", "conf": 0.9}]},
+                {"seg": 0, "detecciones": [
+                    {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2,
+                     "label": "objeto", "conf": 0.7}]},
+            ]})
+
+    def tearDown(self):
+        self.override.disable()
+        super().tearDown()
+
+    def url(self, sufijo):
+        return reverse(f"core:prediccion-{sufijo}",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk,
+                    "detection_id": self.detection.pk})
+
+    def test_imagen_del_video_es_el_fotograma_ganador(self):
+        """Antes era 500 (Pillow no abre videos): ahora JPEG del frame."""
+        respuesta = self.client.get(self.url("imagen"))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta["Content-Type"], "image/jpeg")
+        con_marco = _PILImage.open(io.BytesIO(respuesta.content))
+        self.assertEqual(con_marco.size, (320, 240))  # dimensiones del clip
+
+    def test_segundo_ganador_prefiere_etiqueta_fina(self):
+        """seg 1 tiene gray_fox 0.9; seg 0 objeto 0.7 -> gana el 1."""
+        from apps.core.views import _segundo_ganador
+        self.assertEqual(_segundo_ganador(self.detection), 1)
+
+    def test_json_lleva_segundo_ganador(self):
+        datos = self.client.get(self.url("json")).json()
+        self.assertEqual(datos["segundo_ganador"], 1)
+
+    def test_guardar_copia_como_jpg_en_records_ia(self):
+        respuesta = self.client.post(self.url("guardar"))
+        self.assertTrue(respuesta.json()["guardada"])
+        espejo = self.detection.image.name.replace("/records/", "/records_ia/")
+        raiz, _ = os.path.splitext(espejo)
+        self.assertTrue(_storage_t3.exists(raiz + ".jpg"))

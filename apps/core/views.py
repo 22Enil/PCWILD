@@ -1466,8 +1466,15 @@ from django.core.files.storage import default_storage as _storage  # noqa: E402
 
 
 def _ruta_espejo_ia(detection):
-    """.../records/e12_abcd.jpg -> .../records_ia/e12_abcd.jpg"""
-    return detection.image.name.replace("/records/", "/records_ia/")
+    """.../records/e12_abcd.jpg -> .../records_ia/e12_abcd.jpg
+
+    En videos, la copia anotada es un FOTOGRAMA: se guarda como .jpg
+    aunque el registro sea .mp4."""
+    espejo = detection.image.name.replace("/records/", "/records_ia/")
+    if detection.es_video:
+        raiz, _ext = os.path.splitext(espejo)
+        espejo = raiz + ".jpg"
+    return espejo
 
 
 def _fuente_anotacion(dibujo, ancho, alto):
@@ -1483,23 +1490,83 @@ def _fuente_anotacion(dibujo, ancho, alto):
     return ImageFont.load_default()
 
 
-def _dibujar_prediccion(detection):
+def _segundo_ganador(detection):
+    """Segundo del fotograma ganador de un video (desde el detalle).
+
+    Repite la regla de agregación sobre lo guardado: gana la detección
+    de mayor confianza, prefiriendo etiqueta fina sobre "objeto".
+    Sin detalle (o foto): 0.
+    """
+    sugerencia = detection.sugerencia_ia
+    if sugerencia is None:
+        return 0
+    mejor = (0.0, 0)  # (confianza, segundo)
+    for fotograma in (sugerencia.detalle or {}).get("fotogramas", []):
+        for deteccion in fotograma.get("detecciones", []):
+            confianza = float(deteccion.get("conf", 0))
+            es_fina = deteccion.get("label") != "objeto"
+            if es_fina or not mejor[1]:
+                if confianza > mejor[0] or (es_fina and mejor[0] == 0):
+                    mejor = (confianza, int(fotograma.get("seg", 0)))
+    return mejor[1]
+
+
+def _dibujar_sobre(ruta_imagen, cajas):
+    """Núcleo del overlay: JPEG anotado (bytes) sobre una imagen arbitraria."""
+    from PIL import Image, ImageDraw
+
+    class _SugerenciaFalsa:
+        bboxes = cajas
+
+    return _dibujar_prediccion(None, imagen=ruta_imagen,
+                               sugerencia_falsa=_SugerenciaFalsa())
+
+
+def _dibujar_prediccion(detection, imagen=None, sugerencia_falsa=None):
     """JPEG anotado (bytes en memoria) con las cajas de la sugerencia.
 
+    Fotos: sobre el propio archivo. Videos (T3 Pieza 5): sobre el
+    FOTOGRAMA GANADOR extraído con ffmpeg — el modelo no se re-corre,
+    el segundo ganador sale del detalle guardado.
     Cada caja lleva su tag "etiqueta XX%" arriba, anclado a la derecha
     (estilo clásico de detección); sin etiqueta guardada (predicciones
     viejas) se dibuja solo el recuadro."""
+    import tempfile as _tempfile
     from PIL import Image, ImageDraw
+    from .video import extraer_fotograma
 
-    sugerencia = detection.sugerencia_ia
-    with Image.open(detection.image.path) as original:
+    if detection is not None and detection.es_video:
+        # fotograma ganador a temporal, dibujo sobre él
+        carpeta = _tempfile.mkdtemp(prefix="pred_")
+        ruta_fotograma = os.path.join(carpeta, "fotograma.jpg")
+        try:
+            if not extraer_fotograma(detection.image.path,
+                                     _segundo_ganador(detection), ruta_fotograma):
+                return b""
+            return _dibujar_prediccion(
+                None, imagen=ruta_fotograma,
+                sugerencia_falsa=detection.sugerencia_ia,
+            )
+        finally:
+            import shutil as _shutil
+            _shutil.rmtree(carpeta, ignore_errors=True)
+
+    if sugerencia_falsa is None:
+        sugerencia = detection.sugerencia_ia
+        ruta_origen = detection.image.path
+    else:
+        sugerencia = sugerencia_falsa
+        ruta_origen = imagen
+    cajas_sugerencia = sugerencia.bboxes if sugerencia else []
+
+    with Image.open(ruta_origen) as original:
         imagen = original.convert("RGB")
-        if sugerencia and sugerencia.bboxes:
+        if cajas_sugerencia:
             dibujo = ImageDraw.Draw(imagen)
             ancho, alto = imagen.size
             grosor = max(2, min(ancho, alto) // 300)
             fuente = _fuente_anotacion(dibujo, ancho, alto)
-            for caja in sugerencia.bboxes:
+            for caja in cajas_sugerencia:
                 x = float(caja.get("x", 0)) * ancho
                 y = float(caja.get("y", 0)) * alto
                 w = float(caja.get("w", 0)) * ancho
@@ -1550,6 +1617,9 @@ def prediccion_json(request, pk, station_pk, detection_id):
             "archivo": detection.original_filename,
             "sugerencia": (lambda s: {"label": s.label, "confianza": s.confidence})(
                 detection.sugerencia_ia
+            ),
+            "segundo_ganador": (
+                _segundo_ganador(detection) if detection.es_video else None
             ),
             "guardada": ya_guardada,
             "guardada_url": _storage.url(ruta_guardada) if ya_guardada else None,

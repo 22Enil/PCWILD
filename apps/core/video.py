@@ -69,3 +69,22 @@ def es_video_valido(ruta):
     except (OSError, subprocess.SubprocessError):
         return True
     return resultado.returncode == 0 and bool(resultado.stdout.strip())
+
+
+def extraer_fotograma(ruta_video, segundo, ruta_salida):
+    """Extrae el primer fotograma del segundo indicado como JPG.
+
+    Para "Ver predicción" de video (T3 Pieza 5): el overlay se dibuja
+    sobre el fotograma ganador, no sobre el archivo de video.
+    """
+    import subprocess as sp
+    try:
+        resultado = sp.run(
+            ["ffmpeg", "-y", "-loglevel", "error",
+             "-ss", str(max(0, float(segundo))), "-i", ruta_video,
+             "-frames:v", "1", ruta_salida],
+            capture_output=True, timeout=60, check=True,
+        )
+    except (OSError, sp.SubprocessError):
+        return False
+    return os.path.exists(ruta_salida) and os.path.getsize(ruta_salida) > 0
