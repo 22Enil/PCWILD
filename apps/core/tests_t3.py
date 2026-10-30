@@ -470,6 +470,10 @@ class EntregaIncrementalTests(BaseConMiembro):
 class ReintentarTotalTests(BaseConMiembro):
     def setUp(self):
         super().setUp()
+        # no soltar trabajadores reales desde los tests
+        self._arranque = patch("apps.core.views._arrancar_trabajador")
+        self._arranque.start()
+        self.addCleanup(self._arranque.stop)
         self.trap = TrapProject.objects.create(
             project=self.tenant, created_by=self.usuario,
             name="Reintento", project_type="monitoreo", use_ai=True,
@@ -573,6 +577,9 @@ class ReintentarHechoConFallosTests(BaseConMiembro):
 
     def setUp(self):
         super().setUp()
+        self._arranque = patch("apps.core.views._arrancar_trabajador")
+        self._arranque.start()
+        self.addCleanup(self._arranque.stop)
         self.trap = TrapProject.objects.create(
             project=self.tenant, created_by=self.usuario,
             name="ReintentoHecho", project_type="monitoreo", use_ai=True,
