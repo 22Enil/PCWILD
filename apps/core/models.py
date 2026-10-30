@@ -613,6 +613,16 @@ class Detection(models.Model):
         related_name="registros",
     )
 
+    # Ajuste 2 (E1): borrado lógico. NULL = registro vivo. "Liberar
+    # espacio" elimina el archivo físico y sella la fecha; la fila queda
+    # congelada (los endpoints se niegan a tocarla) y cuenta en las
+    # estadísticas/CSV para siempre. "Eliminar definitivamente" borra
+    # la fila completa (error de carga).
+    eliminado_en = models.DateTimeField(
+        null=True, blank=True, db_index=True,
+        help_text="Sello de borrado lógico (liberar espacio); NULL = vivo",
+    )
+
     class Meta:
         indexes = [
             models.Index(fields=["station", "-created_at"]),
@@ -842,7 +852,9 @@ def sugerencias_aplicar_al_corte(station):
     totales = Counter()
     manuales = Counter()
     for corte_id, fuente in (
-        station.detections.exclude(corte__isnull=True)
+        # Solo vivos: los liberados no generan sugerencias de pantalla
+        station.detections.filter(eliminado_en__isnull=True)
+        .exclude(corte__isnull=True)
         .values_list("corte_id", "captured_at_source")
     ):
         totales[corte_id] += 1
@@ -873,9 +885,14 @@ def reasignar_cortes(station):
     Se llama al crear/editar/borrar un corte o al cambiar la fecha de
     captura de registros (incluye dejarlos todos "sin corte" si la
     estación ya no tiene cortes). Devuelve cuántos registros cambiaron.
+    Los liberados (borrado lógico) quedan fuera: su corte se congela
+    con el que tenían al eliminarse (Ajuste 2).
     """
     actualizados = []
-    for deteccion in station.detections.exclude(captured_at__isnull=True).iterator():
+    vivos = station.detections.filter(
+        eliminado_en__isnull=True
+    ).exclude(captured_at__isnull=True)
+    for deteccion in vivos.iterator():
         objetivo = corte_para_captura(station, deteccion.captured_at)
         nuevo_id = objetivo.pk if objetivo else None
         if (deteccion.corte_id or None) != nuevo_id:

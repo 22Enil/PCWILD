@@ -96,9 +96,11 @@
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <h2 class="h5 mb-0">
                             <i class="bi bi-images"></i>
-                            Registros <span class="text-soft">({{ detections.paginator.count }})</span>
+                            Registros <span class="text-soft" id="cuentaRegistros"
+                                data-total="{{ detections.paginator.count }}">({{ detections.paginator.count }})</span>
                         </h2>
-                        <span class="small text-soft">
+                        <span class="small text-soft" id="contadorValidados"
+                              data-validados="{{ validados_estacion }}" data-total="{{ total_estacion }}">
                             {{ validados_estacion }} de {{ total_estacion }} validados
                         </span>
                         <span id="contadorSeleccion" class="badge text-bg-primary d-none"></span>
@@ -581,6 +583,15 @@
                 return;
             }
 
+            // 0.5) Botón eliminar (Ajuste 2): diálogo con dos modos.
+            //      No selecciona la tarjeta ni cicla nada.
+            const btnEliminar = ev.target.closest(".btn-eliminar");
+            if (btnEliminar) {
+                ev.stopPropagation();
+                eliminarRegistro(btnEliminar.dataset.id, btnEliminar.dataset.nombre);
+                return;
+            }
+
             // 1) Etiqueta del sidebar → al registro del modal si está abierto,
             //    o a los seleccionados (lote) en caso contrario
             const item = ev.target.closest(".label-item");
@@ -740,6 +751,87 @@
         const urlAceptarLote = "{% url 'core:aceptar-sugerencias-ia' trap_project.pk station.pk %}";
         const baseAceptarUna = "{% url 'core:aceptar-sugerencia' trap_project.pk station.pk 0 %}".replace("/0/aceptar-sugerencia/", "/__ID__/aceptar-sugerencia/");
         const urlAceptarUna = (id) => baseAceptarUna.replace("__ID__", id);
+
+        // Ajuste 2 (E1): eliminar registro (individual)
+        const baseEliminar = "{% url 'core:eliminar-deteccion' trap_project.pk station.pk 0 %}".replace("/0/eliminar/", "/__ID__/eliminar/");
+        const urlEliminar = (id) => baseEliminar.replace("__ID__", id);
+
+        // El diálogo pregunta la INTENCIÓN (acuerdo con Enil):
+        // - Liberar espacio: el registro sí existió (vacíos) — archivo
+        //   fuera, dato en la base para análisis y estadísticas.
+        // - Eliminar definitivamente: error de carga — no deja rastro;
+        //   confirmación extra porque es irreversible.
+        async function eliminarRegistro(id, nombre) {
+            const etiqueta = nombre || "registro";
+            const eleccion = await Swal.fire({
+                title: "Eliminar «" + etiqueta + "»",
+                html: "<div class='text-start'>"
+                    + "<b>Liberar espacio</b> — se elimina el archivo; el registro "
+                    + "queda en la base del proyecto para análisis y estadísticas."
+                    + "<br><br>"
+                    + "<b>Eliminar definitivamente</b> — se borra todo (archivo y "
+                    + "datos), como si nunca se hubiera subido. Para errores de carga."
+                    + "</div>",
+                icon: "warning",
+                showCancelButton: true,
+                cancelButtonText: "Cancelar",
+                confirmButtonText: "Liberar espacio",
+                confirmButtonColor: "#198754",
+                showDenyButton: true,
+                denyButtonText: "Eliminar definitivamente",
+                denyButtonColor: "#dc3545",
+                focusCancel: true,
+            });
+            let modo = null;
+            if (eleccion.isConfirmed) modo = "liberar";
+            else if (eleccion.isDenied) modo = "definitivo";
+            else return;
+
+            if (modo === "definitivo") {
+                const seguro = await Swal.fire({
+                    title: "¿Eliminar para siempre?",
+                    text: "«" + etiqueta + "» desaparecerá por completo, incluido su "
+                        + "historial. Esta acción no se puede deshacer.",
+                    icon: "error",
+                    showCancelButton: true,
+                    confirmButtonText: "Sí, eliminar todo",
+                    confirmButtonColor: "#dc3545",
+                    cancelButtonText: "Cancelar",
+                });
+                if (!seguro.isConfirmed) return;
+            }
+
+            // Estado del card ANTES del POST: actualiza los contadores
+            // de la barra (la verdad sigue siendo el servidor al recargar)
+            const card = document.getElementById("det-" + id);
+            const eraValidado = !!card?.querySelector(
+                ".detection-badge.bg-success, .detection-badge[style]"
+            );
+            const page = new URLSearchParams(location.search).get("page") || "1";
+            htmx.ajax("POST", urlEliminar(id), {
+                target: "#galeriaRegistros",
+                swap: "outerHTML",
+                values: { modo: modo, page: page, estado: estadoActual },
+            }).then(function () {
+                seleccion.delete(String(id));
+                refrescarUI();
+                refrescarBotonIA();  // puede haber un pendiente menos
+                const cuenta = document.getElementById("cuentaRegistros");
+                if (cuenta) {
+                    cuenta.dataset.total = Math.max(0, +cuenta.dataset.total - 1);
+                    cuenta.textContent = "(" + cuenta.dataset.total + ")";
+                }
+                const cont = document.getElementById("contadorValidados");
+                if (cont) {
+                    cont.dataset.total = Math.max(0, +cont.dataset.total - 1);
+                    if (eraValidado) {
+                        cont.dataset.validados = Math.max(0, +cont.dataset.validados - 1);
+                    }
+                    cont.textContent = cont.dataset.validados + " de "
+                        + cont.dataset.total + " validados";
+                }
+            });
+        }
 
         function pendientesConSugerencia() {
             return tarjetas().filter(function (card) {

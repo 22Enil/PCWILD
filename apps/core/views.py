@@ -483,8 +483,12 @@ def _estacion_con_acceso(request, pk, station_pk):
 
 def _detections_con_sugerencia(station):
     """Galería: tarjetas con etiqueta, corte, metadatos y predicciones
-    precargadas (la sugerencia IA sin consultas extra por tarjeta)."""
-    return station.detections.select_related(
+    precargadas (la sugerencia IA sin consultas extra por tarjeta).
+
+    Solo registros VIVOS: los liberados (borrado lógico) desaparecen
+    de toda pantalla; su historial queda en la base para estadísticas.
+    """
+    return station.detections.filter(eliminado_en__isnull=True).select_related(
         "label", "corte", "metadata"
     ).prefetch_related(
         Prefetch(
@@ -510,19 +514,21 @@ def _contexto_cola(station):
     restantes = 0
     lote_en_proceso = 0
     if activos:
-        base = Detection.objects.filter(jobs__in=[t.pk for t in activos]).distinct()
+        base = Detection.objects.filter(
+            jobs__in=[t.pk for t in activos], eliminado_en__isnull=True
+        ).distinct()
         restantes = base.filter(predictions__isnull=True).distinct().count()
         # el "X/Y" es el lote que el trabajador tiene entre manos (los
         # hechos de jobs zombis no inflan la cuenta)
         lote_en_proceso = Detection.objects.filter(
-            jobs__in=[t.pk for t in en_proceso]
+            jobs__in=[t.pk for t in en_proceso], eliminado_en__isnull=True
         ).distinct().count() if en_proceso else restantes
     total = max(lote_en_proceso, restantes)
 
     # fallidos reintentables (sin predicción y con intentos disponibles)
     # vs "IA no pudo" (agotó su tope de 2 intentos: etiquetado manual)
     sin_prediccion = Detection.objects.filter(
-        station=station, predictions__isnull=True
+        station=station, predictions__isnull=True, eliminado_en__isnull=True
     ).values_list("pk", "intentos_ia")
     nopudo = sum(1 for _pk, intentos in sin_prediccion if intentos >= TOPE_INTENTOS_IA)
     fallidos_reportados = {
@@ -586,12 +592,13 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
             detections = detections.filter(is_validated=True)
         context["estado"] = estado
 
-        # F2.5 E: progreso (contra el total de la estación, no del filtro)
-        total = station.detections.count()
+        # F2.5 E: progreso (contra el total de la estación, no del filtro).
+        # Contadores de pantalla = solo vivos (acuerdo Ajuste 2): los
+        # liberados cuentan en estadísticas, no en lo que falta etiquetar.
+        vivos = station.detections.filter(eliminado_en__isnull=True)
+        total = vivos.count()
         context["total_estacion"] = total
-        context["validados_estacion"] = station.detections.filter(
-            is_validated=True
-        ).count()
+        context["validados_estacion"] = vivos.filter(is_validated=True).count()
 
         paginator = Paginator(detections, 12)
         context["detections"] = paginator.get_page(self.request.GET.get("page"))
@@ -599,16 +606,26 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         # F2.5 C.5: tira con mini-indicador de avance por estación
         context["stations"] = (
             station.project.stations.annotate(
-                total=Count("detections"),
-                validados=Count("detections", filter=Q(detections__is_validated=True)),
+                total=Count(
+                    "detections", filter=Q(detections__eliminado_en__isnull=True)
+                ),
+                validados=Count(
+                    "detections",
+                    filter=Q(detections__eliminado_en__isnull=True)
+                    & Q(detections__is_validated=True),
+                ),
             ).order_by("id")
         )
 
         # T1: panel de cortes (ventanas que agrupan registros por rango)
         context["cortes"] = station.cortes.annotate(
-            n_registros=Count("registros")
+            n_registros=Count(
+                "registros", filter=Q(registros__eliminado_en__isnull=True)
+            )
         ).order_by("fecha_inicio")
-        context["sin_corte"] = station.detections.filter(corte__isnull=True).count()
+        context["sin_corte"] = station.detections.filter(
+            corte__isnull=True, eliminado_en__isnull=True
+        ).count()
         context["form_corte"] = CorteForm(station=station)
         context["fuentes_choices"] = FUENTES_FECHA
         context["modos_reloj"] = CorreccionRelojForm.MODOS
@@ -786,7 +803,11 @@ def assign_detection_label(request, pk, station_pk, detection_id):
     Asignar una etiqueta manual valida el registro (palabra humana final).
     """
     station = _estacion_con_acceso(request, pk, station_pk)
-    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+    # eliminado_en__isnull=True congela el registro liberado (Ajuste 2):
+    # sus endpoints responden 404, como si ya no existiera en la pantalla.
+    detection = get_object_or_404(
+        Detection, pk=detection_id, station=station, eliminado_en__isnull=True
+    )
 
     label_id = request.POST.get("label_id", "none")
     if label_id == "none":
@@ -830,7 +851,11 @@ def cambiar_fuente_fecha(request, pk, station_pk, detection_id):
     columna elegida y la tarjeta se re-renderiza desde la base.
     """
     station = _estacion_con_acceso(request, pk, station_pk)
-    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+    # eliminado_en__isnull=True congela el registro liberado (Ajuste 2):
+    # sus endpoints responden 404, como si ya no existiera en la pantalla.
+    detection = get_object_or_404(
+        Detection, pk=detection_id, station=station, eliminado_en__isnull=True
+    )
 
     metadata = detection.meta
     if metadata is None:
@@ -868,6 +893,77 @@ def cambiar_fuente_fecha(request, pk, station_pk, detection_id):
 
 @project_member_required()
 @require_POST
+def eliminar_deteccion(request, pk, station_pk, detection_id):
+    """Elimina un registro de la galería (Ajuste 2, E1). Dos modos:
+
+    - liberar: borra el archivo físico y sella ``eliminado_en``. La
+      fila queda congelada (sus endpoints responden 404) y cuenta en
+      las estadísticas/CSV para siempre — el caso "vacíos": liberar
+      almacenamiento sin perder el dato científico.
+    - definitivo: error de carga — se borra TODO (archivo, fila,
+      predicciones, metadatos) y no deja rastro en la base.
+    """
+    station = _estacion_con_acceso(request, pk, station_pk)
+    detection = get_object_or_404(
+        Detection, pk=detection_id, station=station, eliminado_en__isnull=True
+    )
+
+    modo = request.POST.get("modo", "")
+    if modo not in ("liberar", "definitivo"):
+        return HttpResponse("Modo inválido", status=400)
+
+    nombre = detection.original_filename or "registro"
+    _borrar_archivos_registro(detection)
+
+    if modo == "liberar":
+        detection.eliminado_en = timezone.now()
+        # El archivo ya no existe; el nombre original se conserva para
+        # el CSV (tipo de archivo y extensión de new_filename).
+        detection.image = None
+        detection.save(update_fields=["eliminado_en", "image"])
+        mensaje = "Archivo liberado: el dato queda en la base del proyecto"
+    else:
+        detection.delete()
+        mensaje = f"«{nombre}» eliminado definitivamente"
+
+    if request.headers.get("HX-Request"):
+        page = request.POST.get("page") or "1"
+        estado = request.POST.get("estado", "todos")
+        queryset = _detections_con_sugerencia(station)
+        if estado == "pendientes":
+            queryset = queryset.filter(is_validated=False)
+        elif estado == "validados":
+            queryset = queryset.filter(is_validated=True)
+        paginator = Paginator(queryset, 12)
+        response = render(
+            request,
+            "core/stations/_gallery_grid.html",
+            {
+                "detections": paginator.get_page(page),
+                "station": station,
+                "trap_project": station.project,
+                "project": getattr(request, "project", None),
+            },
+        )
+        # Un pendiente puede haber desaparecido: el botón IA se refresca
+        response["HX-Trigger"] = "registro:eliminado"
+        return response
+
+    messages.success(request, mensaje)
+    return redirect("core:station-detail", pk=pk, station_pk=station_pk)
+
+
+def _borrar_archivos_registro(detection):
+    """Borra del disco el archivo del registro y su copia anotada en
+    .../records_ia/ (la de "Ver predicción → Guardar", si existe)."""
+    if not detection.image:
+        return
+    _storage.delete(_ruta_espejo_ia(detection))
+    detection.image.storage.delete(detection.image.name)
+
+
+@project_member_required()
+@require_POST
 def bulk_assign_label(request, pk, station_pk):
     """Asigna una etiqueta a varios registros a la vez (selección múltiple).
 
@@ -887,7 +983,10 @@ def bulk_assign_label(request, pk, station_pk):
     except ValueError:
         return HttpResponse("Ids inválidos", status=400)
 
-    detections = Detection.objects.filter(station=station, pk__in=ids)
+    # Solo vivos: un id liberado en el lote rompe la cuenta → 404 (congelado)
+    detections = Detection.objects.filter(
+        station=station, pk__in=ids, eliminado_en__isnull=True
+    )
     if detections.count() != len(set(ids)):
         # Algún registro no pertenece a esta estación: no revela nada más
         return HttpResponse("Registro no encontrado", status=404)
@@ -1055,7 +1154,9 @@ def trabajador_siguiente_trabajo(request):
 
     registros = [
         {"id": d.pk, "url": d.image.url if d.image else None}
-        for d in trabajo.detections.filter(predictions__isnull=True)
+        for d in trabajo.detections.filter(
+            predictions__isnull=True, eliminado_en__isnull=True
+        )  # liberados jamás vuelven a la cola (Ajuste 2)
         .exclude(intentos_ia__gte=TOPE_INTENTOS_IA)  # "IA no pudo": agotado
         .order_by("id")
     ]
@@ -1320,9 +1421,11 @@ def corte_fuente(request, pk, station_pk, corte_pk):
 
     if form.is_valid():
         fuente = form.cleaned_data["fuente"]
-        total = corte.registros.count()
+        # Solo vivos: los liberados están congelados con su última fuente
+        registros = corte.registros.filter(eliminado_en__isnull=True)
+        total = registros.count()
         actualizados = []
-        for deteccion in corte.registros.select_related("metadata").iterator():
+        for deteccion in registros.select_related("metadata").iterator():
             metadata = deteccion.meta
             if metadata is None:
                 continue
@@ -1396,7 +1499,10 @@ def aceptar_sugerencias_ia(request, pk, station_pk):
         return HttpResponse("Ids inválidos", status=400)
 
     conteo = {"aceptadas": 0, "sin_sugerencia": 0, "sin_mapeo": 0, "ya_etiquetadas": 0}
-    detections = station.detections.filter(pk__in=ids, label__isnull=True)
+    # Solo vivos: los liberados están congelados, no aceptan sugerencia
+    detections = station.detections.filter(
+        pk__in=ids, label__isnull=True, eliminado_en__isnull=True
+    )
     for detection in detections:
         conteo[_aplicar_sugerencia(detection, request.user)] += 1
 
@@ -1431,7 +1537,11 @@ def aceptar_sugerencias_ia(request, pk, station_pk):
 def aceptar_sugerencia(request, pk, station_pk, detection_id):
     """Acepta la sugerencia IA de UN registro (clic en el badge gris)."""
     station = _estacion_con_acceso(request, pk, station_pk)
-    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+    # eliminado_en__isnull=True congela el registro liberado (Ajuste 2):
+    # sus endpoints responden 404, como si ya no existiera en la pantalla.
+    detection = get_object_or_404(
+        Detection, pk=detection_id, station=station, eliminado_en__isnull=True
+    )
 
     resultado = _aplicar_sugerencia(detection, request.user)
     if resultado not in ("aceptadas", "ya_etiquetadas"):
@@ -1597,7 +1707,11 @@ def _dibujar_prediccion(detection, imagen=None, sugerencia_falsa=None):
 
 def _prediccion_o_404(request, pk, station_pk, detection_id):
     station = _estacion_con_acceso(request, pk, station_pk)
-    detection = get_object_or_404(Detection, pk=detection_id, station=station)
+    # eliminado_en__isnull=True congela el registro liberado (Ajuste 2):
+    # sus endpoints responden 404, como si ya no existiera en la pantalla.
+    detection = get_object_or_404(
+        Detection, pk=detection_id, station=station, eliminado_en__isnull=True
+    )
     if not detection.predictions.exists() or not detection.image:
         return None, None, HttpResponse("Sin predicciones", status=404)
     return station, detection, None

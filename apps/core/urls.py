@@ -55,6 +55,11 @@ urlpatterns = [
         name="assign-label",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/eliminar/",
+        views.eliminar_deteccion,
+        name="eliminar-deteccion",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/fuente-fecha/",
         views.cambiar_fuente_fecha,
         name="cambiar-fuente-fecha",

@@ -1001,3 +1001,172 @@ class EstadosYColoresTests(BaseConMiembro):
         self.assertNotContains(response, "pend.jpg")
         self.d_pendiente.refresh_from_db()
         self.assertTrue(self.d_pendiente.is_validated)
+
+
+class EliminarRegistroTests(BaseConMiembro):
+    """Ajuste 2 (E1): eliminación individual — dos modos, congelado y
+    contadores de pantalla solo con vivos (acuerdo con Enil 2026-10-30)."""
+
+    def setUp(self):
+        super().setUp()
+        from .models import Detection, Label, crear_catalogo_inicial
+        self.Detection = Detection
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Eliminar", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(self.trap)
+        grupo = self.trap.label_groups.first()
+        self.persona = Label.objects.get(group=grupo, common_name="Persona")
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url_detalle = reverse(
+            "core:station-detail",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+        self.media_temp = tempfile.mkdtemp()
+
+    def url_eliminar(self, deteccion):
+        return reverse(
+            "core:eliminar-deteccion",
+            kwargs={
+                "pk": self.trap.pk,
+                "station_pk": self.station.pk,
+                "detection_id": deteccion.pk,
+            },
+        )
+
+    def crear_deteccion(self, validada=True, nombre="foto_001.jpg"):
+        """Crea la deteccion con su archivo en el MEDIA_ROOT temporal."""
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            deteccion = self.Detection.objects.create(
+                station=self.station, original_filename=nombre
+            )
+            deteccion.image = imagen_png(nombre)
+            if validada:
+                deteccion.label = self.persona
+                deteccion.is_validated = True
+                deteccion.is_corrected = True
+            deteccion.save()
+        return deteccion
+
+    def test_liberar_borra_archivo_y_sella_el_dato(self):
+        from .models import Prediction
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            deteccion = self.crear_deteccion()
+            Prediction.objects.create(
+                detection=deteccion, model_name="yolo", label="persona",
+                confidence=0.9,
+            )
+            ruta = deteccion.image.name
+            self.assertTrue(default_storage.exists(ruta))
+
+            response = self.client.post(
+                self.url_eliminar(deteccion), {"modo": "liberar"},
+                headers={"HX-Request": "true"},
+            )
+            self.assertEqual(response.status_code, 200)
+
+            deteccion.refresh_from_db()
+            self.assertIsNotNone(deteccion.eliminado_en)   # sellado
+            self.assertFalse(deteccion.image)               # archivo fuera
+            self.assertFalse(default_storage.exists(ruta))  # disco liberado
+            # El dato científico queda intacto para estadísticas/CSV
+            self.assertEqual(deteccion.label, self.persona)
+            self.assertTrue(deteccion.is_validated)
+            self.assertTrue(Prediction.objects.filter(detection=deteccion).exists())
+
+    def test_definitivo_borra_todo(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            deteccion = self.crear_deteccion(nombre="error_carga.jpg")
+            ruta = deteccion.image.name
+            pk = deteccion.pk
+
+            response = self.client.post(
+                self.url_eliminar(deteccion), {"modo": "definitivo"},
+                headers={"HX-Request": "true"},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertFalse(self.Detection.objects.filter(pk=pk).exists())
+            self.assertFalse(default_storage.exists(ruta))
+
+    def test_modo_invalido_rechazado(self):
+        deteccion = self.crear_deteccion()
+        response = self.client.post(
+            self.url_eliminar(deteccion), {"modo": "otra-cosa"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_deteccion_de_otra_estacion_rechazada(self):
+        otra = Station.objects.create(
+            project=self.trap, name="E2", latitude=-9.2, longitude=-75.0
+        )
+        deteccion = self.Detection.objects.create(
+            station=otra, original_filename="ajena.jpg"
+        )
+        response = self.client.post(self.url_eliminar(deteccion), {"modo": "liberar"})
+        self.assertEqual(response.status_code, 404)
+        deteccion.refresh_from_db()
+        self.assertIsNone(deteccion.eliminado_en)
+
+    def test_liberado_queda_congelado(self):
+        deteccion = self.crear_deteccion()
+        self.client.post(self.url_eliminar(deteccion), {"modo": "liberar"})
+
+        url_etiquetar = reverse(
+            "core:assign-label",
+            kwargs={
+                "pk": self.trap.pk, "station_pk": self.station.pk,
+                "detection_id": deteccion.pk,
+            },
+        )
+        response = self.client.post(url_etiquetar, {"label_id": "none"})
+        self.assertEqual(response.status_code, 404)
+        deteccion.refresh_from_db()
+        self.assertEqual(deteccion.label, self.persona)  # intacto
+
+        url_lote = reverse(
+            "core:bulk-assign-label",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+        response = self.client.post(
+            url_lote,
+            {"label_id": "none", "detection_ids": str(deteccion.pk)},
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_galeria_y_contadores_solo_con_vivos(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            self.crear_deteccion(validada=True, nombre="queda.jpg")
+            pendiente = self.crear_deteccion(validada=False, nombre="sale.jpg")
+            self.client.post(self.url_eliminar(pendiente), {"modo": "liberar"})
+
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "queda.jpg")
+        self.assertNotContains(response, "sale.jpg")
+        # Contadores de pantalla: solo vivos (las estadísticas científicas
+        # son otra cosa y consultan todos los tiempos)
+        self.assertContains(response, "1 de 1 validados")
+        # El botón de eliminar existe en la mini-barra del card
+        self.assertContains(response, "btn-eliminar")
+        self.assertContains(response, 'title="Eliminar registro"')
+
+    def test_claim_no_entrega_liberados(self):
+        from .models import DetectionJob
+        deteccion = self.Detection.objects.create(
+            station=self.station, original_filename="huerfano.jpg"
+        )
+        trabajo = DetectionJob.objects.create(station=self.station, total=1)
+        trabajo.detections.add(deteccion)
+        self.client.post(self.url_eliminar(deteccion), {"modo": "liberar"})
+
+        with override_settings(WORKER_TOKEN="token-prueba"):
+            response = self.client.post(
+                reverse("core:api-trabajador-siguiente"),
+                headers={"Authorization": "Token token-prueba"},
+            )
+        datos = response.json()
+        self.assertIsNotNone(datos["trabajo"])
+        self.assertEqual(datos["registros"], [])
