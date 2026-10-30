@@ -23,3 +23,5 @@ media/pcwild/trap_projects/
 .DS_Store
 Thumbs.db
 ~$*
+logs/
+*.log
