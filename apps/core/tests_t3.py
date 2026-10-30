@@ -382,3 +382,125 @@ class ExtraerFotogramasTests(BaseConMiembro):
         duracion, fps = datos
         self.assertAlmostEqual(duracion, 2.0, delta=0.2)
         self.assertAlmostEqual(fps, 10.0, delta=0.5)
+
+
+# --- Resiliencia: entrega incremental + fallos + reintentar-total ---------------
+
+from datetime import timedelta as _td
+from django.utils import timezone as _tz
+from .models import Prediction as _Pred
+
+
+@override_settings(WORKER_TOKEN="tok")
+class EntregaIncrementalTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Resiliente", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.registros = [Detection.objects.create(station=self.station) for _ in range(3)]
+        self.trabajo = self.station.detection_jobs.create(total=3)
+        self.trabajo.detections.set(self.registros)
+        self.url_registro = reverse("core:api-trabajador-registro")
+        self.url_cierre = reverse("core:api-trabajador-resultados")
+        self.auth = {"HTTP_AUTHORIZATION": "Token tok"}
+        # flujo real: el trabajador RECLAMA el trabajo (marcándolo
+        # procesando) antes de entregar registro por registro
+        self.client.post(reverse("core:api-trabajador-siguiente"), **self.auth)
+
+    def _post(self, url, cuerpo):
+        return self.client.post(url, json.dumps(cuerpo),
+                                content_type="application/json", **self.auth)
+
+    def test_entrega_por_registro_sin_cerrar_el_trabajo(self):
+        r = self._post(self.url_registro, {
+            "job_id": self.trabajo.pk, "detection_id": self.registros[0].pk,
+            "ok": True, "resultados": [
+                {"model_name": "m", "label": "persona", "confidence": 0.9}],
+        })
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(_Pred.objects.filter(detection=self.registros[0]).count(), 1)
+        self.trabajo.refresh_from_db()
+        self.assertEqual(self.trabajo.estado, "procesando")  # NO se cierra
+
+    def test_fallo_se_registra_con_motivo_y_solo_una_vez(self):
+        for _ in range(2):  # reintentar el mismo fallo no duplica
+            self._post(self.url_registro, {
+                "job_id": self.trabajo.pk, "detection_id": self.registros[1].pk,
+                "ok": False, "error": "archivo corrupto",
+            })
+        self.trabajo.refresh_from_db()
+        self.assertEqual(len(self.trabajo.fallos), 1)
+        self.assertEqual(self.trabajo.fallos[0]["error"], "archivo corrupto")
+
+    def test_fallo_luego_ok_reemplaza_al_fallo(self):
+        self._post(self.url_registro, {
+            "job_id": self.trabajo.pk, "detection_id": self.registros[1].pk,
+            "ok": False, "error": "timeout",
+        })
+        self._post(self.url_registro, {
+            "job_id": self.trabajo.pk, "detection_id": self.registros[1].pk,
+            "ok": True, "resultados": [
+                {"model_name": "m", "label": "vacio", "confidence": 0.9}],
+        })
+        self.trabajo.refresh_from_db()
+        self.assertEqual(self.trabajo.fallos, [])  # recuperado
+        self.assertEqual(_Pred.objects.filter(detection=self.registros[1]).count(), 1)
+
+    def test_registro_ajeno_al_trabajo_da_400(self):
+        ajeno = Detection.objects.create(station=self.station)
+        r = self._post(self.url_registro, {
+            "job_id": self.trabajo.pk, "detection_id": ajeno.pk, "ok": False,
+        })
+        self.assertEqual(r.status_code, 400)
+
+    def test_trabajo_cerrado_rechaza_entregas(self):
+        self.trabajo.estado = "hecho"
+        self.trabajo.save()
+        r = self._post(self.url_registro, {
+            "job_id": self.trabajo.pk, "detection_id": self.registros[0].pk, "ok": True,
+        })
+        self.assertEqual(r.status_code, 409)
+
+
+class ReintentarTotalTests(BaseConMiembro):
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Reintento", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url = reverse(
+            "core:cola-reintentar",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def test_rescata_error_y_procesando_colgado(self):
+        con_error = self.station.detection_jobs.create(
+            estado="error", error="sin memoria", total=2
+        )
+        colgado = self.station.detection_jobs.create(
+            estado="procesando", started_at=_tz.now(), total=1
+        )
+        self.client.post(self.url, headers={"HX-Request": "true"})
+        con_error.refresh_from_db()
+        colgado.refresh_from_db()
+        self.assertEqual(con_error.estado, "pendiente")
+        self.assertEqual(con_error.error, "")
+        self.assertEqual(colgado.estado, "pendiente")
+        self.assertIsNone(colgado.started_at)
+
+    def test_fallos_se_limpian_al_reintentar(self):
+        trabajo = self.station.detection_jobs.create(
+            estado="error", fallos=[{"detection_id": 5, "error": "x"}]
+        )
+        self.client.post(self.url, headers={"HX-Request": "true"})
+        trabajo.refresh_from_db()
+        self.assertEqual(trabajo.fallos, [])

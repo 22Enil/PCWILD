@@ -680,7 +680,7 @@ def detection_upload(request, pk, station_pk):
 
     # T2: la cola nace con la subida (si el proyecto usa IA)
     if registros_nuevos and station.project.use_ai:
-        trabajo = station.detection_jobs.create()
+        trabajo = station.detection_jobs.create(total=len(registros_nuevos))
         trabajo.detections.set(registros_nuevos)
 
     if aceptadas:
@@ -1021,6 +1021,46 @@ def trabajador_siguiente_trabajo(request):
     )
 
 
+def _registrar_predicciones(trabajo, resultados):
+    """Crea las Prediction de una entrega (parcial o final) del trabajador.
+
+    Devuelve (creadas, respuesta_error). El registro debe pertenecer al
+    trabajo (los ajenos no revelan nada: 400).
+    """
+    ids_del_trabajo = set(trabajo.detections.values_list("pk", flat=True))
+    if not isinstance(resultados, list):
+        return 0, JsonResponse({"detalle": "resultados debe ser lista"}, status=400)
+
+    creadas = 0
+    for item in resultados:
+        if not isinstance(item, dict):
+            return 0, JsonResponse({"detalle": "resultado inválido"}, status=400)
+        if item.get("detection_id") not in ids_del_trabajo:
+            return 0, JsonResponse({"detalle": "registro no pertenece al trabajo"}, status=400)
+        etiqueta = str(item.get("label", "")).strip()[:100]
+        nombre_modelo = str(item.get("model_name", "")).strip()[:50]
+        if not etiqueta or not nombre_modelo:
+            return 0, JsonResponse({"detalle": "falta label o model_name"}, status=400)
+        try:
+            confianza = float(item.get("confidence"))
+        except (TypeError, ValueError):
+            return 0, JsonResponse({"detalle": "confidence inválida"}, status=400)
+        if not 0.0 <= confianza <= 1.0:
+            return 0, JsonResponse({"detalle": "confidence fuera de rango"}, status=400)
+        Prediction.objects.create(
+            detection_id=item["detection_id"],
+            model_name=nombre_modelo,
+            model_version=str(item.get("model_version", ""))[:20],
+            label=etiqueta,
+            confidence=confianza,
+            bboxes=_sanitizar_bboxes(item.get("bboxes")),
+            detalle=_sanitizar_detalle(item.get("detalle")),
+        )
+        creadas += 1
+
+    return creadas, None
+
+
 @csrf_exempt
 @require_POST
 def trabajador_resultados(request):
@@ -1048,34 +1088,9 @@ def trabajador_resultados(request):
     if not isinstance(resultados, list):
         return JsonResponse({"detalle": "resultados debe ser lista"}, status=400)
 
-    creadas = 0
-    for item in resultados:
-        if not isinstance(item, dict):
-            return JsonResponse({"detalle": "resultado inválido"}, status=400)
-        if item.get("detection_id") not in ids_del_trabajo:
-            return JsonResponse(
-                {"detalle": "registro no pertenece al trabajo"}, status=400
-            )
-        etiqueta = str(item.get("label", "")).strip()[:100]
-        nombre_modelo = str(item.get("model_name", "")).strip()[:50]
-        if not etiqueta or not nombre_modelo:
-            return JsonResponse({"detalle": "falta label o model_name"}, status=400)
-        try:
-            confianza = float(item.get("confidence"))
-        except (TypeError, ValueError):
-            return JsonResponse({"detalle": "confidence inválida"}, status=400)
-        if not 0.0 <= confianza <= 1.0:
-            return JsonResponse({"detalle": "confidence fuera de rango"}, status=400)
-        Prediction.objects.create(
-            detection_id=item["detection_id"],
-            model_name=nombre_modelo,
-            model_version=str(item.get("model_version", ""))[:20],
-            label=etiqueta,
-            confidence=confianza,
-            bboxes=_sanitizar_bboxes(item.get("bboxes")),
-            detalle=_sanitizar_detalle(item.get("detalle")),
-        )
-        creadas += 1
+    creadas, respuesta_error = _registrar_predicciones(trabajo, resultados)
+    if respuesta_error:
+        return respuesta_error
 
     estado_final = cuerpo.get("estado", "hecho")
     if estado_final not in ("hecho", "error"):
@@ -1530,6 +1545,61 @@ def prediccion_guardar(request, pk, station_pk, detection_id):
     return JsonResponse({"guardada": True, "url": _storage.url(ruta_guardada)})
 
 
+@csrf_exempt
+@require_POST
+def trabajador_registro(request):
+    """Entrega INCREMENTAL del trabajador (resiliencia, propuesta de Enil).
+
+    Un registro a la vez: ok=true con sus predicciones, u ok=false con
+    el motivo del fallo (queda en job.fallos para "N sin procesar").
+    El trabajo NO se cierra aquí; el cierre sigue siendo trabajador_resultados.
+    """
+    if not _trabajador_autorizado(request):
+        return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+
+    cuerpo, respuesta_error = _json_body(request)
+    if respuesta_error:
+        return respuesta_error
+
+    trabajo = DetectionJob.objects.filter(pk=cuerpo.get("job_id")).first()
+    if trabajo is None:
+        return JsonResponse({"detalle": "trabajo no encontrado"}, status=404)
+    if trabajo.estado == "hecho":
+        return JsonResponse({"detalle": "trabajo ya cerrado"}, status=409)
+
+    deteccion = trabajo.detections.filter(pk=cuerpo.get("detection_id")).first()
+    if deteccion is None:
+        return JsonResponse({"detalle": "registro no pertenece al trabajo"}, status=400)
+
+    if cuerpo.get("ok", True):
+        resultados = cuerpo.get("resultados", [])
+        if not isinstance(resultados, list):
+            return JsonResponse({"detalle": "resultados debe ser lista"}, status=400)
+        # el contrato masivo lleva detection_id en cada resultado; aquí el
+        # registro ya se validó arriba y se inyecta a cada item
+        resultados = [dict(item, detection_id=deteccion.pk)
+                      for item in resultados if isinstance(item, dict)]
+        creadas, respuesta_error = _registrar_predicciones(trabajo, resultados)
+        if respuesta_error:
+            return respuesta_error
+        # un registro que falló y luego entrega: recuperado, su fallo se va
+        if trabajo.fallos:
+            trabajo.fallos = [f for f in trabajo.fallos
+                              if f.get("detection_id") != deteccion.pk]
+            trabajo.save(update_fields=["fallos"])
+        return JsonResponse({"detalle": "ok", "predicciones": creadas})
+
+    # fallo reportado: se salta y queda anotado con su motivo
+    fallos = [f for f in trabajo.fallos if f.get("detection_id") != deteccion.pk]
+    fallos.append({
+        "detection_id": deteccion.pk,
+        "error": str(cuerpo.get("error", ""))[:300],
+    })
+    trabajo.fallos = fallos
+    trabajo.save(update_fields=["fallos"])
+    return JsonResponse({"detalle": "fallo registrado"})
+
+
 def _render_cola(request, station):
     return render(
         request,
@@ -1546,9 +1616,13 @@ def _render_cola(request, station):
 @project_member_required()
 @require_POST
 def cola_reintentar(request, pk, station_pk):
-    """Trabajos de IA con error vuelven a la cola (reintento, T2)."""
+    """Reintento total (resiliencia, Enil): errores Y trabajos colgados en
+    procesando vuelven a la cola; solo se re-analizan registros sin
+    predicción (los hechos se saltan solos al reclamar el trabajo)."""
     station = _estacion_con_acceso(request, pk, station_pk)
-    station.detection_jobs.filter(estado="error").update(estado="pendiente", error="")
+    station.detection_jobs.filter(estado__in=["error", "procesando"]).update(
+        estado="pendiente", error="", fallos=[], started_at=None, finished_at=None
+    )
 
     if request.headers.get("HX-Request"):
         return _render_cola(request, station)

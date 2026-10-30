@@ -1020,6 +1020,15 @@ class DetectionJob(models.Model):
     )
     intentos = models.PositiveIntegerField(default=0)
     error = models.TextField(blank=True, default="")
+    # Resiliencia (propuesta de Enil 2026-10-25): el total llega al nacer;
+    # los fallos por registro los reporta el trabajador al entregar de a uno.
+    total = models.PositiveIntegerField(
+        default=0, help_text="Registros que trajo el trabajo al nacer"
+    )
+    fallos = models.JSONField(
+        default=list, blank=True,
+        help_text='[{"detection_id": 12, "error": "archivo corrupto"}]',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)

@@ -100,6 +100,11 @@ urlpatterns = [
         name="api-trabajador-siguiente",
     ),
     path(
+        "api/trabajador/registro/",
+        views.trabajador_registro,
+        name="api-trabajador-registro",
+    ),
+    path(
         "api/trabajador/resultados/",
         views.trabajador_resultados,
         name="api-trabajador-resultados",
