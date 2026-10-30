@@ -48,6 +48,12 @@ MODELO_ESPECIES_VER = "125ep"
 UMBRAL_VACIO = 0.3
 UMBRAL_PERSONA = 0.5
 UMBRAL_ESPECIES = 0.65
+# Umbrales de VIDEO del notebook (más estrictos: más fotogramas = más
+# oportunidades de falso positivo) y tope de fotogramas por clip
+# (blindaje contra cámaras desconfiguradas — acuerdos T3 2026-10-25).
+UMBRAL_PERSONA_VIDEO = 0.85
+UMBRAL_ESPECIES_VIDEO = 0.7
+TOPE_FOTOGRAMAS_CLIP = 90
 
 # Clases COCO que cuentan como Persona (vehículos incluidos, decisión
 # de Enil registrada en el acta).
@@ -112,7 +118,8 @@ def _etiqueta_por_clase(result):
     return lambda clase: result.names[clase]
 
 
-def cascada(ruta_imagen):
+def cascada(ruta_imagen, umbral_persona=None, umbral_especies=None):
+    """(ver docstring original — ahora con umbrales opcionales)"""
     """Corre los 3 modelos en cascada sobre UNA imagen.
 
     Devuelve la lista de predicciones a registrar (vacio | objeto[+persona|
@@ -131,7 +138,9 @@ def cascada(ruta_imagen):
     predicciones = [_prediccion(resultado_vacio, cajas_objeto, _etiqueta_unica("objeto"),
                                 "objeto", MODELO_VACIO_ID, MODELO_VACIO_VER)]
 
-    resultado_persona = MODELOS["persona"].predict(ruta_imagen, conf=UMBRAL_PERSONA, verbose=False)[0]
+    resultado_persona = MODELOS["persona"].predict(
+        ruta_imagen, conf=umbral_persona or UMBRAL_PERSONA, verbose=False
+    )[0]
     cajas_persona = [c for c in resultado_persona.boxes if int(c.cls) in CLASES_PERSONA]
     if cajas_persona:
         predicciones.append(
@@ -140,7 +149,9 @@ def cascada(ruta_imagen):
         )
         return predicciones
 
-    resultado_especies = MODELOS["especies"].predict(ruta_imagen, conf=UMBRAL_ESPECIES, verbose=False)[0]
+    resultado_especies = MODELOS["especies"].predict(
+        ruta_imagen, conf=umbral_especies or UMBRAL_ESPECIES, verbose=False
+    )[0]
     if resultado_especies.boxes:
         mejor = max(resultado_especies.boxes, key=lambda c: float(c.conf))
         etiqueta = resultado_especies.names[int(mejor.cls)]
@@ -151,6 +162,122 @@ def cascada(ruta_imagen):
     # sin persona ni especie: la sugerencia queda como "objeto" (el
     # usuario etiqueta a mano; el mapeo no inventa)
     return predicciones
+
+
+# --- T3: muestreo y análisis de video -----------------------------------------
+
+def _ffprobe(ruta):
+    """(duracion_segundos, fps) de un video, o None si ffprobe falla."""
+    import subprocess as sp
+    try:
+        salida = sp.run(
+            ["ffprobe", "-v", "error",
+             "-select_streams", "v:0",
+             "-show_entries", "stream=avg_frame_rate,duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", ruta],
+            capture_output=True, timeout=30,
+        ).stdout.decode().split()
+    except (OSError, sp.SubprocessError):
+        return None
+    if len(salida) < 2:
+        return None
+    try:
+        num, den = salida[0].split("/")
+        fps = float(num) / float(den) if float(den) else 0.0
+        duracion = float(salida[1])
+    except (ValueError, ZeroDivisionError, IndexError):
+        return None
+    if fps <= 0 or duracion <= 0:
+        return None
+    return duracion, fps
+
+
+def fotogramas_a_muestrear(duracion, fps, modo, tope=TOPE_FOTOGRAMAS_CLIP):
+    """Números de fotograma a analizar según el modo (acuerdos T3).
+
+    1s/15s/30s: el PRIMER fotograma de cada intervalo. 3s: primero,
+    de en medio y último de cada segundo (idea de Enil). El tope corta
+    SIEMPRE desde el inicio (el animal suele pasar al principio).
+    """
+    numeros = []
+    paso = {"1s": 1, "15s": 15, "30s": 30}.get(modo, 1)
+    segundos = int(duracion) + 1
+    if modo == "3s":
+        for s in range(segundos):
+            primero = round(s * fps)
+            numeros += [primero, primero + int(fps) // 2, round((s + 1) * fps) - 1]
+    else:
+        numeros = [round(s * fps) for s in range(0, segundos, paso)]
+    # únicos en orden (el "último" de un segundo roza el "primero" del siguiente)
+    unicos, vistos = [], set()
+    for n in numeros:
+        if n not in vistos and n < round(duracion * fps):
+            vistos.add(n)
+            unicos.append(n)
+    return unicos[:tope]
+
+
+def extraer_fotogramas(ruta_video, numeros, carpeta):
+    """Extrae EXACTOS números de fotograma como JPGs numerados.
+
+    Devuelve la lista de rutas esperadas (en el orden de `numeros`).
+    """
+    import subprocess as sp
+    expresion = "+".join(f"eq(n\\,{n})" for n in numeros)
+    salida = os.path.join(carpeta, "f_%05d.jpg")
+    resultado = sp.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", ruta_video,
+         "-vf", f"select='{expresion}'", "-vsync", "vfr",
+         "-frames:v", str(len(numeros)), salida],
+        capture_output=True, timeout=600,
+    )
+    if resultado.returncode != 0:
+        return []
+    return [os.path.join(carpeta, f"f_{i:05d}.jpg") for i in range(1, len(numeros) + 1)]
+
+
+def procesar_video(ruta_video, modo, tempdir):
+    """Cascada por fotograma + agregado del clip (T3).
+
+    Gana la detección de mayor confianza entre los finales de cada
+    fotograma (se prefieren persona/especie sobre "objeto"). Guarda el
+    DETALLE por fotograma (solo los que tuvieron detecciones) para poder
+    re-agregar sin re-analizar (acuerdo 2026-10-25).
+    """
+    datos = _ffprobe(ruta_video)
+    if datos is None:
+        return []
+    duracion, fps = datos
+    numeros = fotogramas_a_muestrear(duracion, fps, modo)
+    if not numeros:
+        return []
+    rutas = extraer_fotogramas(ruta_video, numeros, tempdir)
+
+    finales = []       # (conf, prediccion_dict, seg)
+    fotogramas_detalle = []
+    for numero, ruta_f in zip(numeros, rutas):
+        if not os.path.exists(ruta_f):
+            continue
+        seg = int(numero // max(fps, 1))
+        predicciones = cascada(
+            ruta_f, umbral_persona=UMBRAL_PERSONA_VIDEO,
+            umbral_especies=UMBRAL_ESPECIES_VIDEO,
+        )
+        if not predicciones:
+            continue
+        final = predicciones[-1]  # persona/especie/vacio/objeto del fotograma
+        if final["label"] != "vacio":
+            finales.append((final["confidence"], final, seg))
+            fotogramas_detalle.append({"seg": seg, "detecciones": final["bboxes"]})
+
+    if not finales:
+        return []  # nada en ningún fotograma: sin sugerencia (revisión manual)
+
+    finas = [t for t in finales if t[1]["label"] != "objeto"] or finales
+    _, mejor, _ = max(finas, key=lambda t: t[0])
+    clip = dict(mejor)
+    clip["detalle"] = {"modo": modo, "fotogramas": fotogramas_detalle}
+    return [clip]
 
 
 # --- Cliente de la cola (mismo contrato que el mock) --------------------------
@@ -171,21 +298,37 @@ def descargar(url):
         return respuesta.read()
 
 
+EXTENSIONES_VIDEO = (".mp4", ".webm", ".m4v")
+
+
 def procesar_trabajo(base, token, datos, pausa):
     trabajo = datos["trabajo"]
+    modo_video = trabajo.get("video_muestreo", "1s")
     print(f"[trabajo {trabajo['id']}] {trabajo['estacion']}: "
-          f"{len(datos['registros'])} registro(s), exif recuperados: "
-          f"{datos.get('exif_recuperados', 0)}")
+          f"{len(datos['registros'])} registro(s), muestreo de video: {modo_video}, "
+          f"exif recuperados: {datos.get('exif_recuperados', 0)}")
 
     resultados = []
     for registro in datos["registros"]:
         ruta_temp = None
         try:
             contenido = descargar(base + registro["url"])
-            descriptor, ruta_temp = tempfile.mkstemp(suffix=".jpg")
+            es_video = registro["url"].lower().endswith(EXTENSIONES_VIDEO)
+            sufijo = ".mp4" if es_video else ".jpg"
+            descriptor, ruta_temp = tempfile.mkstemp(suffix=sufijo)
             with os.fdopen(descriptor, "wb") as archivo:
                 archivo.write(contenido)
-            predicciones = cascada(ruta_temp)
+
+            if es_video:
+                carpeta_frames = tempfile.mkdtemp(prefix="frames_")
+                try:
+                    predicciones = procesar_video(ruta_temp, modo_video, carpeta_frames)
+                finally:
+                    import shutil
+                    shutil.rmtree(carpeta_frames, ignore_errors=True)
+            else:
+                predicciones = cascada(ruta_temp)
+
             for prediccion in predicciones:
                 resultados.append({"detection_id": registro["id"], **prediccion})
             resumen = ", ".join(p["label"] for p in predicciones) or "sin detecciones"
@@ -196,14 +339,6 @@ def procesar_trabajo(base, token, datos, pausa):
             if ruta_temp and os.path.exists(ruta_temp):
                 os.remove(ruta_temp)
         time.sleep(pausa)  # "poco a poco": no sobrecargar la PC
-
-    cierre = post_json(
-        f"{base}/api/trabajador/resultados/",
-        token,
-        {"job_id": trabajo["id"], "estado": "hecho", "resultados": resultados},
-    )
-    print(f"[trabajo {trabajo['id']}] cerrado: {cierre['predicciones']} predicción(es)")
-
 
 def main():
     parser = argparse.ArgumentParser(description="Trabajador de detección (cascada 3 YOLO)")

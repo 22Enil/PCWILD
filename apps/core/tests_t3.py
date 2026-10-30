@@ -309,3 +309,76 @@ class DetallePorFotogramaEndpointTests(BaseConMiembro):
             "model_name": "m", "label": "x", "confidence": 0.5,
         }])
         self.assertEqual(Pred.objects.get(detection=self.detection).detalle, {})
+
+
+# --- Pieza 4b: muestreo del trabajador -----------------------------------------
+
+import importlib.util as _ilu
+
+_especificacion = _ilu.spec_from_file_location(
+    "trabajador", "scripts/trabajador.py"
+)
+trabajador = _ilu.module_from_spec(_especificacion)
+_especificacion.loader.exec_module(trabajador)
+
+
+class FotogramasAMuestrearTests(BaseConMiembro):
+    """La matemática de los 4 modos (sin ffmpeg)."""
+
+    def test_modo_1s_primer_fotograma_de_cada_segundo(self):
+        # 3 s a 10 fps: fotogramas 0, 10 y 20
+        self.assertEqual(trabajador.fotogramas_a_muestrear(3, 10, "1s"), [0, 10, 20])
+
+    def test_modo_3s_primero_medio_ultimo(self):
+        # segundo 0 de 10 fps: 0 (primero), 5 (medio), 9 (último)
+        self.assertEqual(
+            trabajador.fotogramas_a_muestrear(1, 10, "3s"), [0, 5, 9]
+        )
+        # 2 segundos: 0,5,9 + 10,15,19
+        self.assertEqual(
+            trabajador.fotogramas_a_muestrear(2, 10, "3s"), [0, 5, 9, 10, 15, 19]
+        )
+
+    def test_modo_15s_y_30s(self):
+        # 45 s de video: segundos 0, 15, 30 (el 45 ya está fuera del clip)
+        self.assertEqual(
+            trabajador.fotogramas_a_muestrear(45, 10, "15s"), [0, 150, 300]
+        )
+        self.assertEqual(
+            trabajador.fotogramas_a_muestrear(70, 10, "30s"), [0, 300, 600]
+        )
+
+    def test_tope_90_corta_desde_el_inicio(self):
+        # 100 segundos a 1 fps = 100 fotogramas posibles; tope 90
+        numeros = trabajador.fotogramas_a_muestrear(100, 1, "1s")
+        self.assertEqual(len(numeros), 90)
+        self.assertEqual(numeros[0], 0)      # desde el inicio
+        self.assertEqual(numeros[-1], 89)    # el animal pasa al principio
+
+    def test_fotogramas_repetidos_se_eliminan(self):
+        # 1 segundo a 2 fps: 3s daría 0, 1, 1 -> único y ordenado
+        self.assertEqual(trabajador.fotogramas_a_muestrear(1, 2, "3s"), [0, 1])
+
+
+@unittest.skipUnless(HAY_FFMPEG, "ffmpeg no está instalado")
+class ExtraerFotogramasTests(BaseConMiembro):
+    """La extracción real con ffmpeg sobre un video sintético."""
+
+    def test_extrae_exactamente_los_numeros_pedidos(self):
+        ruta = generar_avi(duracion=3)  # 3 s a 10 fps
+        carpeta = tempfile.mkdtemp()
+        rutas = trabajador.extraer_fotogramas(ruta, [0, 5, 9, 10, 15, 19, 20, 25, 29], carpeta)
+        self.assertEqual(len(rutas), 9)
+        from PIL import Image as Imagen
+        for ruta_f in rutas:
+            self.assertTrue(os.path.exists(ruta_f))
+            with Imagen.open(ruta_f) as img:
+                self.assertEqual(img.size, (320, 240))
+
+    def test_ffprobe_leeria_duracion_y_fps(self):
+        ruta = generar_avi(duracion=2)
+        datos = trabajador._ffprobe(ruta)
+        self.assertIsNotNone(datos)
+        duracion, fps = datos
+        self.assertAlmostEqual(duracion, 2.0, delta=0.2)
+        self.assertAlmostEqual(fps, 10.0, delta=0.5)
