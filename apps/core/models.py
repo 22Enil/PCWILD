@@ -444,6 +444,14 @@ class Camera(models.Model):
 class GlobalLabel(models.Model):
     common_name = models.CharField(max_length=100)
     scientific_name = models.CharField(max_length=150, blank=True, null=True)
+    # Taxonomía (Ajuste 2, pieza taxonomía): vive SOLO aquí — catálogo
+    # global, una fila por especie — y los proyectos la leen vía su
+    # global_label FK. Corregir un error aquí repara todos los proyectos
+    # a la vez (fuente única). Se llena al agregar la especie (info
+    # pública); las excepciones sin especie (Vacío) quedan vacías.
+    orden = models.CharField(max_length=100, blank=True, null=True)
+    familia = models.CharField(max_length=100, blank=True, null=True)
+    genero = models.CharField(max_length=100, blank=True, null=True)
     # Color HEX por defecto (p. ej. Vacio azul); se copia al agregarse a un
     # proyecto. Los vehiculos se etiquetan como Persona (decision de Enil).
     color = models.CharField(max_length=7, blank=True, default="")

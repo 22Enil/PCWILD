@@ -66,8 +66,8 @@ class CameraAdmin(admin.ModelAdmin):
 
 @admin.register(GlobalLabel)
 class GlobalLabelAdmin(admin.ModelAdmin):
-    list_display = ("common_name", "scientific_name")
-    search_fields = ("common_name",)
+    list_display = ("common_name", "scientific_name", "orden", "familia", "genero")
+    search_fields = ("common_name", "scientific_name", "orden", "familia", "genero")
 
 
 @admin.register(LabelGroup)

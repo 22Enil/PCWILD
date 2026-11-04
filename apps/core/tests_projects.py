@@ -1245,3 +1245,50 @@ class EliminarRegistroTests(BaseConMiembro):
             self.assertEqual(response.status_code, 400)
         deteccion.refresh_from_db()
         self.assertIsNone(deteccion.eliminado_en)
+
+
+class TaxonomiaCatalogoTests(BaseConMiembro):
+    """Ajuste 2 (pieza taxonomía): orden/familia/género viven SOLO en el
+    catálogo global; los proyectos las leen vía global_label FK."""
+
+    def test_semilla_llena_las_especies_conocidas(self):
+        from .models import GlobalLabel
+        persona = GlobalLabel.objects.get(scientific_name="Homo sapiens")
+        self.assertEqual(persona.orden, "Primates")
+        self.assertEqual(persona.familia, "Hominidae")
+        self.assertEqual(persona.genero, "Homo")
+
+        mazama = GlobalLabel.objects.get(scientific_name="Mazama americana")
+        self.assertEqual(mazama.orden, "Artiodactyla")
+        self.assertEqual(mazama.familia, "Cervidae")
+        self.assertEqual(mazama.genero, "Mazama")
+
+        # Vacío no tiene especie: queda sin taxonomía
+        vacio = GlobalLabel.objects.get(common_name="Vacío", is_exception=True)
+        self.assertIsNone(vacio.orden)
+        self.assertIsNone(vacio.familia)
+        self.assertIsNone(vacio.genero)
+
+    def test_proyecto_le_la_taxonoma_por_fk_sin_copiarla(self):
+        from .models import GlobalLabel, Label, crear_catalogo_inicial
+        trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="Taxonomia", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(trap)
+        grupo = trap.label_groups.first()
+        mazama_global = GlobalLabel.objects.get(scientific_name="Mazama americana")
+        grupo.labels.create(
+            common_name=mazama_global.common_name,
+            scientific_name=mazama_global.scientific_name,
+            global_label=mazama_global,
+        )
+        etiqueta = Label.objects.get(group=grupo, common_name="Mazama americana")
+        # La etiqueta del proyecto NO copia la taxonomía: la lee del global
+        self.assertFalse(hasattr(etiqueta, "orden"))
+        self.assertEqual(etiqueta.global_label.familia, "Cervidae")
+        # Corregir el global repara la vista de todos los proyectos a la vez
+        mazama_global.genero = "Mazama (corregido)"
+        mazama_global.save()
+        etiqueta.refresh_from_db()
+        self.assertEqual(etiqueta.global_label.genero, "Mazama (corregido)")
