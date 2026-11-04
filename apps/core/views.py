@@ -962,6 +962,138 @@ def _borrar_archivos_registro(detection):
     detection.image.storage.delete(detection.image.name)
 
 
+# --- Ajuste 2 (pieza final): base de datos CSV descargable ------------------
+# Las 13 columnas acordadas con Enil (acta 2026-10-30); SU fila de ejemplo
+# es la especificación:
+#   BC_8_T1, PNBC, 19°25'43.692'', -102°6'39.348'', 22-04-2026 12:38:44,
+#   22/04/2026, 12:38:44, Primates, Hominidae, Homo, Homo sapiens,
+#   Video (AVI), BC8T1__20260422__123844__homosapiens.avi
+# Incluye los LIBERADOS (borrado lógico: el dato científico cuenta aunque
+# el archivo ya no exista); los eliminados definitivamente jamás aparecen;
+# los pendientes sin etiqueta tampoco — sin especie no hay fila.
+
+import csv as _csv  # noqa: E402
+import os as _os  # noqa: E402
+import unicodedata as _unicodedata  # noqa: E402
+
+from django.utils.text import slugify as _slugify  # noqa: E402
+
+COLUMNAS_CSV = [
+    "Estación", "Localidad", "Latitud", "Longitud", "Fecha y Hora", "Fecha",
+    "Hora", "Orden", "Familia", "Género", "Especie", "Tipo de Archivo",
+    "new_filename",
+]
+
+_EXTENSIONES_VIDEO = {".mp4", ".avi", ".mov", ".webm", ".mkv", ".m4v"}
+
+
+def _grados_sexagesimales(valor):
+    """19.428803 → "19°25'43.692''" (signo en los grados, como su ejemplo)."""
+    signo = "-" if valor < 0 else ""
+    valor = abs(float(valor))
+    grados = int(valor)
+    minutos_dec = (valor - grados) * 60
+    minutos = int(minutos_dec)
+    segundos = (minutos_dec - minutos) * 60
+    return f"{signo}{grados}°{minutos}'{segundos:.3f}''"
+
+
+def _especie_para_archivo(label):
+    """Parte especie del new_filename: minúsculas, sin espacios ni
+    acentos (Homo sapiens → homosapiens; Vacío → vacio)."""
+    nombre = label.scientific_name
+    if not nombre and label.global_label:
+        nombre = label.global_label.scientific_name
+    if not nombre:
+        nombre = label.common_name
+    descompuesto = _unicodedata.normalize("NFD", nombre.lower())
+    sin_acentos = "".join(c for c in descompuesto if not _unicodedata.combining(c))
+    return sin_acentos.replace(" ", "")
+
+
+def _tipo_y_extension(detection):
+    """('Video (AVI)', 'avi') — desde el nombre ORIGINAL (los liberados
+    ya no tienen archivo, y un AVI se guardó como MP4 pero siguió siendo
+    'Video (AVI)' para la ciencia)."""
+    nombre = detection.original_filename or ""
+    if not nombre and detection.image:
+        nombre = detection.image.name
+    extension = _os.path.splitext(nombre)[1].lower()
+    tipo = "Video" if extension in _EXTENSIONES_VIDEO else "Foto"
+    if not extension:
+        return tipo, ""
+    return f"{tipo} ({extension.lstrip('.').upper()})", extension.lstrip(".")
+
+
+@project_member_required()
+def exportar_csv(request, pk):
+    """Descarga la base de datos del proyecto (registros etiquetados,
+    incluidos los liberados) como CSV con las 13 columnas acordadas."""
+    trap = _trap_project_con_acceso(request, pk)
+    registros = (
+        Detection.objects.filter(station__project=trap, label__isnull=False)
+        .select_related("station", "label", "label__global_label", "corte")
+        .order_by("station__name", "captured_at", "pk")
+    )
+
+    respuesta = HttpResponse(content_type="text/csv; charset=utf-8")
+    respuesta["Content-Disposition"] = (
+        'attachment; filename="' + _slugify(trap.name) + '_base_datos.csv"'
+    )
+    respuesta.write("\ufeff")  # BOM: Excel abre el UTF-8 sin mojibake
+    escritor = _csv.writer(respuesta)
+    escritor.writerow(COLUMNAS_CSV)
+
+    for deteccion in registros:
+        estacion = deteccion.station
+        etiqueta = deteccion.label
+        global_etiqueta = etiqueta.global_label
+        especie = (
+            etiqueta.scientific_name
+            or (global_etiqueta.scientific_name if global_etiqueta else "")
+            or ""
+        )
+        tipo, extension = _tipo_y_extension(deteccion)
+        # Estación limpia para el nombre de archivo (BC_8_T1 → BC8T1):
+        # sin guiones ni espacios, para no confundir los separadores.
+        estacion_limpia = estacion.name.replace("_", "").replace(" ", "")
+
+        # Fecha real = la elegida + corrección del reloj del corte si la
+        # hay (fecha_efectiva), en hora del estudio y con sus formatos.
+        fecha_real = deteccion.fecha_efectiva
+        if fecha_real is not None:
+            local = timezone.localtime(fecha_real)
+            fecha_hora = local.strftime("%d-%m-%Y %H:%M:%S")
+            fecha = local.strftime("%d/%m/%Y")
+            hora = local.strftime("%H:%M:%S")
+            sello = local.strftime("%Y%m%d") + "__" + local.strftime("%H%M%S")
+        else:
+            fecha_hora = fecha = hora = sello = ""
+
+        nuevo_nombre = (
+            f"{estacion_limpia}__{sello}__{_especie_para_archivo(etiqueta)}.{extension}"
+            if sello and extension
+            else ""
+        )
+
+        escritor.writerow([
+            estacion.name,
+            trap.name,                      # Localidad (decisión de Enil)
+            _grados_sexagesimales(estacion.latitude),
+            _grados_sexagesimales(estacion.longitude),
+            fecha_hora,
+            fecha,
+            hora,
+            global_etiqueta.orden if global_etiqueta else "",
+            global_etiqueta.familia if global_etiqueta else "",
+            global_etiqueta.genero if global_etiqueta else "",
+            especie,
+            tipo,
+            nuevo_nombre,
+        ])
+    return respuesta
+
+
 @project_member_required()
 @require_POST
 def eliminar_lote(request, pk, station_pk):

@@ -1,7 +1,7 @@
 """Tests de la F2.1: lista de proyectos y wizard de creación robusto."""
 import io
 import tempfile
-from datetime import date
+from datetime import date, datetime
 
 from django.contrib.auth import get_user_model
 from django.core.files.storage import default_storage
@@ -1292,3 +1292,102 @@ class TaxonomiaCatalogoTests(BaseConMiembro):
         mazama_global.save()
         etiqueta.refresh_from_db()
         self.assertEqual(etiqueta.global_label.genero, "Mazama (corregido)")
+
+
+class ExportarCSVTests(BaseConMiembro):
+    """Ajuste 2 (pieza final): base de datos CSV descargable. La fila de
+    ejemplo de Enil (acta 2026-10-30) es la especificación exacta."""
+
+    def setUp(self):
+        super().setUp()
+        from decimal import Decimal
+        from .models import Detection, Label, crear_catalogo_inicial
+        self.Detection = Detection
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="PNBC", project_type="monitoreo",
+        )
+        crear_catalogo_inicial(self.trap)
+        grupo = self.trap.label_groups.first()
+        self.persona = Label.objects.get(group=grupo, common_name="Persona")
+        self.vacio = Label.objects.get(group=grupo, common_name="Vacío")
+        self.station = Station.objects.create(
+            project=self.trap, name="BC_8_T1",
+            latitude=Decimal("19.428803"), longitude=Decimal("-102.110930"),
+        )
+        self.url = reverse("core:exportar-csv", kwargs={"pk": self.trap.pk})
+
+    def _crear(self, etiqueta, nombre="IMG_0001.AVI", fecha=None):
+        return self.Detection.objects.create(
+            station=self.station, original_filename=nombre,
+            label=etiqueta,
+            is_validated=etiqueta is not None,
+            is_corrected=False if etiqueta else None,
+            captured_at=fecha,
+        )
+
+    def test_fila_coincide_con_el_ejemplo_acordado(self):
+        from zoneinfo import ZoneInfo
+        fecha = datetime(
+            2026, 4, 22, 12, 38, 44, tzinfo=ZoneInfo("America/Mexico_City")
+        )
+        self._crear(self.persona, "IMG_0001.AVI", fecha)
+
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/csv; charset=utf-8")
+        self.assertTrue(response.content.startswith(b"\xef\xbb\xbf"))  # BOM Excel
+
+        lineas = response.content.decode("utf-8-sig").splitlines()
+        self.assertEqual(
+            lineas[0],
+            "Estación,Localidad,Latitud,Longitud,Fecha y Hora,Fecha,Hora,"
+            "Orden,Familia,Género,Especie,Tipo de Archivo,new_filename",
+        )
+        self.assertEqual(
+            lineas[1],
+            "BC_8_T1,PNBC,19°25'43.691'',-102°6'39.348'',"
+            "22-04-2026 12:38:44,22/04/2026,12:38:44,"
+            "Primates,Hominidae,Homo,Homo sapiens,Video (AVI),"
+            "BC8T1__20260422__123844__homosapiens.avi",        )
+
+    def test_liberados_cuentan_pendientes_y_borrados_no(self):
+        from zoneinfo import ZoneInfo
+        from django.utils import timezone as tz
+        fecha = datetime(
+            2026, 4, 23, 6, 31, 42, tzinfo=ZoneInfo("America/Mexico_City")
+        )
+        liberado = self._crear(self.vacio, "IMG_0002.JPG", fecha)
+        liberado.eliminado_en = tz.now()
+        liberado.image = None
+        liberado.save()
+        self._crear(None, "IMG_0003.JPG", fecha)      # pendiente: sin etiqueta
+        definitivo = self._crear(self.persona, "IMG_0004.JPG", fecha)
+        definitivo.delete()                            # error de carga: sin rastro
+
+        response = self.client.get(self.url)
+        lineas = response.content.decode("utf-8-sig").splitlines()
+        # Encabezado + solo el liberado (pendiente y definitivo fuera)
+        self.assertEqual(len(lineas), 2)
+        fila = lineas[1].split(",")
+        self.assertEqual(fila[0], "BC_8_T1")
+        self.assertEqual(fila[8], "")   # Vacío: sin familia
+        self.assertEqual(fila[10], "")  # Vacío: sin especie
+        self.assertEqual(fila[11], "Foto (JPG)")
+        self.assertEqual(fila[12], "BC8T1__20260423__063142__vacio.jpg")
+
+    def test_registro_sin_fecha_deja_celdas_vacias(self):
+        self._crear(self.persona, "IMG_0005.AVI", None)
+        response = self.client.get(self.url)
+        fila = response.content.decode("utf-8-sig").splitlines()[1].split(",")
+        self.assertEqual(fila[4], "")   # Fecha y Hora
+        self.assertEqual(fila[5], "")   # Fecha
+        self.assertEqual(fila[6], "")   # Hora
+        self.assertEqual(fila[12], "")  # new_filename necesita fecha
+        self.assertEqual(fila[11], "Video (AVI)")  # el tipo sí se sabe
+
+    def test_sin_acceso_al_proyecto_rechazado(self):
+        ajeno = self.crear_proyecto_ajeno("SecretoCSV")
+        url_ajena = reverse("core:exportar-csv", kwargs={"pk": ajeno.pk})
+        response = self.client.get(url_ajena)
+        self.assertEqual(response.status_code, 404)

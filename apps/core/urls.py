@@ -25,6 +25,11 @@ urlpatterns = [
         name="proyecto-muestreo",
     ),
     path(
+        "proyectos/<int:pk>/base-datos.csv",
+        views.exportar_csv,
+        name="exportar-csv",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/crear/",
         views.station_create,
         name="station-create",

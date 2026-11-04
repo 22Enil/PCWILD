@@ -32,9 +32,15 @@
                     {% if trap_project.use_ai %} · <span class="badge bg-primary"><i class="bi bi-robot"></i> IA</span>{% endif %}
                 </p>
             </div>
-            <a href="{% url 'core:project-list' %}" class="btn btn-outline-secondary btn-sm">
-                <i class="bi bi-arrow-left"></i> Volver
-            </a>
+            <div class="d-flex gap-2">
+                <a href="{% url 'core:exportar-csv' trap_project.pk %}" class="btn btn-outline-success btn-sm"
+                   title="Descarga la base de datos del proyecto (CSV): registros etiquetados, incluidos los liberados">
+                    <i class="bi bi-download"></i> Base de datos (CSV)
+                </a>
+                <a href="{% url 'core:project-list' %}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left"></i> Volver
+                </a>
+            </div>
         </div>
 
         {% if trap_project.use_ai %}
