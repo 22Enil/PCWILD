@@ -151,14 +151,14 @@ class ExtraccionEnSubidaTests(BaseConMiembro):
             project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
         )
         self.url_subida = reverse(
-            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+            "core:subir-registro", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
         )
 
     def subir(self):
         media_temp = tempfile.mkdtemp()
         with override_settings(MEDIA_ROOT=media_temp):
             return self.client.post(
-                self.url_subida, {"imagenes": [imagen_png("cam1_0001.jpg")]}, follow=True
+                self.url_subida, {"archivo": imagen_png("cam1_0001.jpg")}
             )
 
     def test_subida_extrae_y_prefiere_datetime_original(self):
@@ -175,7 +175,8 @@ class ExtraccionEnSubidaTests(BaseConMiembro):
             },
         ):
             response = self.subir()
-        self.assertContains(response, "Se subieron 1 registro.")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
         detection = self.station.detections.get()
         self.assertEqual(detection.captured_at, original)
         self.assertEqual(detection.captured_at_source, "DateTimeOriginal")
@@ -205,7 +206,8 @@ class ExtraccionEnSubidaTests(BaseConMiembro):
         )}
         with patch("apps.core.exif.extraer_fechas", return_value=sin_fechas):
             response = self.subir()
-        self.assertContains(response, "Se subieron 1 registro.")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["fecha_pendiente"])
         detection = self.station.detections.get()
         self.assertEqual(detection.metadata.estado, "extraido")
         self.assertIsNone(detection.captured_at)
@@ -216,8 +218,9 @@ class ExtraccionEnSubidaTests(BaseConMiembro):
             "apps.core.exif.extraer_fechas", side_effect=ExiftoolError("no existe")
         ):
             response = self.subir()
-        self.assertContains(response, "Se subieron 1 registro.")
-        self.assertContains(response, "pendiente")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+        self.assertTrue(response.json()["fecha_pendiente"])
         detection = self.station.detections.get()
         self.assertEqual(detection.metadata.estado, "pendiente")
         self.assertIsNone(detection.captured_at)

@@ -45,11 +45,6 @@ urlpatterns = [
         name="station-detail",
     ),
     path(
-        "proyectos/<int:pk>/estaciones/<int:station_pk>/subir/",
-        views.detection_upload,
-        name="detection-upload",
-    ),
-    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/etiquetas/agregar/",
         views.add_project_label,
         name="add-project-label",

@@ -107,27 +107,30 @@ class ColaNaceConLaSubidaTests(BaseConMiembro):
             project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
         )
         self.url_subida = reverse(
-            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+            "core:subir-registro", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
         )
 
-    def subir(self):
+    def subir(self, archivos=None):
+        """Ajuste 3: la subida es de UN archivo por petición."""
+        archivos = archivos or [imagen_png("cam1_0001.jpg"), imagen_png("cam1_0002.jpg")]
         media_temp = tempfile.mkdtemp()
         with override_settings(MEDIA_ROOT=media_temp):
-            return self.client.post(
-                self.url_subida,
-                {"imagenes": [imagen_png("cam1_0001.jpg"), imagen_png("cam1_0002.jpg")]},
-                follow=True,
-            )
+            return [
+                self.client.post(self.url_subida, {"archivo": a}) for a in archivos
+            ]
 
-    def test_subida_con_ia_crea_trabajo_pendiente_con_los_registros(self):
+    def test_subida_con_ia_crea_un_trabajo_por_archivo(self):
         with patch("apps.core.exif.extraer_fechas", side_effect=ExiftoolError("x")):
             self.subir()
         self.assertEqual(self.station.detections.count(), 2)
-        trabajo = DetectionJob.objects.get(station=self.station)
-        self.assertEqual(trabajo.estado, "pendiente")
-        self.assertEqual(trabajo.detections.count(), 2)
-        self.assertEqual(trabajo.intentos, 0)
-        self.assertIsNone(trabajo.started_at)
+        trabajos = DetectionJob.objects.filter(station=self.station)
+        self.assertEqual(trabajos.count(), 2)  # Ajuste 3: 1 trabajo por archivo
+        for trabajo in trabajos:
+            self.assertEqual(trabajo.estado, "pendiente")
+            self.assertEqual(trabajo.detections.count(), 1)
+            self.assertEqual(trabajo.total, 1)
+            self.assertEqual(trabajo.intentos, 0)
+            self.assertIsNone(trabajo.started_at)
 
     def test_subida_sin_ia_no_crea_trabajo(self):
         self.trap.use_ai = False
@@ -139,8 +142,10 @@ class ColaNaceConLaSubidaTests(BaseConMiembro):
     def test_subida_rechazada_no_crea_trabajo(self):
         # T3: los videos ya se aceptan; uno FALSO lo caza ffprobe
         falso = SimpleUploadedFile("video.mp4", b"no-imagen", content_type="video/mp4")
-        response = self.client.post(self.url_subida, {"imagenes": [falso]}, follow=True)
-        self.assertContains(response, "no es un video válido")
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            response = self.client.post(self.url_subida, {"archivo": falso})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("no es un video válido", response.json()["error"])
         self.assertEqual(DetectionJob.objects.count(), 0)
 
 
@@ -168,20 +173,20 @@ class EndpointsTrabajadorTests(BaseConMiembro):
         self.auth = {"HTTP_AUTHORIZATION": "Token secreto-trabajador"}
 
     def crear_trabajo(self, n=2):
-        """Sube n imágenes (con exiftool simulado fallando) -> crea trabajo."""
+        """Sube n imágenes (con exiftool simulado fallando), UNA por
+        petición (Ajuste 3): n trabajos de un registro. Devuelve el más
+        viejo (el que el claim tomará primero)."""
         media_temp = tempfile.mkdtemp()
         archivos = [imagen_png(f"cam_{i:03d}.jpg") for i in range(n)]
+        url = reverse(
+            "core:subir-registro",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
         with override_settings(MEDIA_ROOT=media_temp):
             with patch("apps.core.exif.extraer_fechas", side_effect=ExiftoolError("x")):
-                self.client.post(
-                    reverse(
-                        "core:detection-upload",
-                        kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
-                    ),
-                    {"imagenes": archivos},
-                    follow=True,
-                )
-        return DetectionJob.objects.get(station=self.station)
+                for archivo in archivos:
+                    self.client.post(url, {"archivo": archivo})
+        return DetectionJob.objects.filter(station=self.station).order_by("pk").first()
 
     def post_json(self, url, cuerpo, auth=True):
         return self.client.post(
@@ -212,7 +217,8 @@ class EndpointsTrabajadorTests(BaseConMiembro):
         datos = response.json()
         self.assertEqual(datos["trabajo"]["id"], trabajo.pk)
         self.assertEqual(datos["trabajo"]["intentos"], 1)
-        self.assertEqual(len(datos["registros"]), 2)
+        # Ajuste 3: un trabajo por archivo — este claim entrega SU registro
+        self.assertEqual(len(datos["registros"]), 1)
         trabajo.refresh_from_db()
         self.assertEqual(trabajo.estado, "procesando")
         self.assertIsNotNone(trabajo.started_at)
@@ -234,7 +240,7 @@ class EndpointsTrabajadorTests(BaseConMiembro):
         ):
             response = self.client.post(self.url_siguiente, **self.auth)
         datos = response.json()
-        self.assertEqual(datos["exif_recuperados"], 2)
+        self.assertEqual(datos["exif_recuperados"], 1)
         deteccion = self.station.detections.first()
         deteccion.refresh_from_db()
         self.assertEqual(deteccion.metadata.estado, "extraido")

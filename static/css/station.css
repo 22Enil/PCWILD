@@ -405,3 +405,13 @@
 .video-container:hover .video-play-icon{
     opacity:0;
 }
+
+/* Ajuste 3 — zona de arrastre de la subida moderna */
+.zona-soltar {
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+.zona-soltar:hover {
+    border-color: var(--primary-color, #0d6efd) !important;
+}

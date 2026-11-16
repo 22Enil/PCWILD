@@ -64,15 +64,13 @@ class SubidaVideoTests(BaseConMiembro):
             project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
         )
         self.url_subida = reverse(
-            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+            "core:subir-registro", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
         )
 
     def subir_archivo(self, uploaded):
         media_temp = tempfile.mkdtemp()
         with override_settings(MEDIA_ROOT=media_temp):
-            return self.client.post(
-                self.url_subida, {"imagenes": [uploaded]}, follow=True
-            )
+            return self.client.post(self.url_subida, {"archivo": uploaded})
 
     @unittest.skipUnless(HAY_FFMPEG, "ffmpeg no está instalado")
     def test_avi_se_convierte_y_guarda_solo_mp4(self):
@@ -87,12 +85,9 @@ class SubidaVideoTests(BaseConMiembro):
         uploaded = SimpleUploadedFile(
             "cam_0001.avi", contenido, content_type="video/x-msvideo"
         )
-        with patch("apps.core.exif.extraer_fechas", side_effect=Exception("sin exif")) as _p:
-            # exiftool sobre AVI sintético no trae fechas: simular fallo
-            # controlado no aplica — usamos el flujo real
-            pass
         response = self.subir_archivo(uploaded)
-        self.assertContains(response, "Se subieron 1 registro")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
         detection = self.station.detections.get()
         self.assertTrue(detection.image.name.lower().endswith(".mp4"))
         self.assertTrue(detection.es_video)
@@ -104,27 +99,14 @@ class SubidaVideoTests(BaseConMiembro):
     def test_mp4_directo_se_guarda_tal_cual(self):
         uploaded = SimpleUploadedFile("clip.mp4", b"mp4-falso", content_type="video/mp4")
         # ffprobe detecta que es falso → rechazo limpio
+        response = self.subir_archivo(uploaded)
         if HAY_FFMPEG:
-            response = self.subir_archivo(uploaded)
-            self.assertContains(response, "no es un video válido")
+            self.assertEqual(response.status_code, 422)
+            self.assertIn("no es un video válido", response.json()["error"])
             self.assertEqual(self.station.detections.count(), 0)
         else:
-            response = self.subir_archivo(uploaded)
-            self.assertContains(response, "Se subieron 1 registro")
-
-    def test_mas_de_6_videos_rechaza_la_tanda(self):
-        from . import forms
-        archivos = [
-            SimpleUploadedFile(f"v{i}.mp4", b"x" * 10, content_type="video/mp4")
-            for i in range(7)
-        ]
-        media_temp = tempfile.mkdtemp()
-        with override_settings(MEDIA_ROOT=media_temp):
-            response = self.client.post(
-                self.url_subida, {"imagenes": archivos}, follow=True
-            )
-        self.assertContains(response, "Máximo 6 videos por tanda")
-        self.assertEqual(Detection.objects.count(), 0)
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.json()["ok"])
 
 
 from .models import Station, TrapProject  # noqa: E402
@@ -552,7 +534,7 @@ class TiraResilienteTests(BaseConMiembro):
     def test_al_dia(self):
         r = self.client.get(self.url_detalle)
         self.assertContains(r, "al día")
-        self.assertNotContains(r, "Reintentar")
+        self.assertNotContains(r, "cola/reintentar")
 
     def test_fallidos_muestran_reintentar(self):
         j, d1, d2 = self._job(estado="hecho")
@@ -561,17 +543,18 @@ class TiraResilienteTests(BaseConMiembro):
         r = self.client.get(self.url_detalle)
         self.assertContains(r, "1 sin procesar")
         self.assertContains(r, "Reintentar 1")
+        self.assertContains(r, "cola/reintentar")
 
     def test_procesando_reciente_no_muestra_reintentar(self):
         self._job(estado="procesando", started_at=_tz.now())
         r = self.client.get(self.url_detalle)
-        self.assertNotContains(r, "Reintentar")
+        self.assertNotContains(r, "cola/reintentar")
 
     def test_procesando_estancado_si_muestra(self):
         hace_rato = _tz.now() - _td(minutes=11)
         self._job(estado="procesando", started_at=hace_rato)
         r = self.client.get(self.url_detalle)
-        self.assertContains(r, "Reintentar")
+        self.assertContains(r, "cola/reintentar")
 
 
 class ReintentarHechoConFallosTests(BaseConMiembro):
@@ -667,7 +650,7 @@ class TopeIntentosTests(BaseConMiembro):
         self.j.save()
         r = self.client.get(self.url_detalle)
         self.assertNotContains(r, "IA no pudo")
-        self.assertNotContains(r, "Reintentar")
+        self.assertNotContains(r, "cola/reintentar")
         # el atributo de transición sigue presente para el refresco
         self.assertContains(r, "data-cola-activa")
 

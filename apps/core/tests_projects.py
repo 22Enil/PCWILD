@@ -401,8 +401,12 @@ class SubidaRegistrosTests(BaseConMiembro):
             "core:station-detail", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
         )
         self.url_subida = reverse(
-            "core:detection-upload", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
+            "core:subir-registro", kwargs={"pk": self.trap.pk, "station_pk": self.station.pk}
         )
+
+    def subir(self, uploaded):
+        """Ajuste 3: un archivo por petición (como la cola del navegador)."""
+        return self.client.post(self.url_subida, {"archivo": uploaded})
 
     # -- Página de estación ---------------------------------------------------
 
@@ -435,17 +439,8 @@ class SubidaRegistrosTests(BaseConMiembro):
     def test_subida_dos_imagenes_validas(self):
         media_temp = tempfile.mkdtemp()
         with override_settings(MEDIA_ROOT=media_temp):
-            response = self.client.post(
-                self.url_subida,
-                {
-                    "imagenes": [
-                        imagen_png("cam1_0001.jpg"),
-                        imagen_png("cam1_0002.jpg"),
-                    ]
-                },
-                follow=True,
-            )
-        self.assertContains(response, "Se subieron 2 registros")
+            self.subir(imagen_png("cam1_0001.jpg"))
+            self.subir(imagen_png("cam1_0002.jpg"))
         self.assertEqual(self.station.detections.count(), 2)
         nombres = set(
             self.station.detections.values_list("original_filename", flat=True)
@@ -455,42 +450,45 @@ class SubidaRegistrosTests(BaseConMiembro):
         for detection in self.station.detections.all():
             self.assertIn("records/", detection.image.name)
 
+    def test_sin_limite_de_cantidad(self):
+        """Ajuste 3: los topes de cantidad desaparecieron (la cola no se
+        cansa) — 25 archivos seguidos, todos admitidos."""
+        media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=media_temp):
+            for i in range(25):
+                response = self.subir(imagen_png(f"tanda_{i:02d}.jpg"))
+                self.assertEqual(response.status_code, 200, f"falló el archivo {i}")
+        self.assertEqual(self.station.detections.count(), 25)
+
     def test_video_falso_rechazado_por_ffprobe(self):
         """T3: los videos YA se aceptan; uno FALSO se detecta con ffprobe."""
         video = SimpleUploadedFile("corte.avi", b"no-es-un-video", content_type="video/x-msvideo")
-        response = self.client.post(self.url_subida, {"imagenes": [video]}, follow=True)
-        self.assertContains(response, "no es un video válido")
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            response = self.subir(video)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("no es un video válido", response.json()["error"])
         self.assertEqual(self.station.detections.count(), 0)
 
     def test_extension_no_permitida_rechazada(self):
         gif = SimpleUploadedFile("foto.gif", b"gif", content_type="image/gif")
-        response = self.client.post(self.url_subida, {"imagenes": [gif]}, follow=True)
-        self.assertContains(response, "formato no permitido")
+        response = self.subir(gif)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("formato no permitido", response.json()["error"])
         self.assertEqual(self.station.detections.count(), 0)
 
     def test_archivo_falso_rechazado_por_pillow(self):
         falso = SimpleUploadedFile("trucho.jpg", b"esto no es una imagen", content_type="image/jpeg")
-        response = self.client.post(self.url_subida, {"imagenes": [falso]}, follow=True)
-        self.assertContains(response, "no es una imagen válida")
+        response = self.subir(falso)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("no es una imagen válida", response.json()["error"])
         self.assertEqual(self.station.detections.count(), 0)
-
-    def test_tanda_mayor_a_20_rechazada_completa(self):
-        archivos = [imagen_png(f"tanda_{i:02d}.jpg") for i in range(21)]
-        response = self.client.post(self.url_subida, {"imagenes": archivos}, follow=True)
-        self.assertContains(response, "Máximo 20")
-        self.assertEqual(self.station.detections.count(), 0)
-
-    def test_subida_sin_archivos(self):
-        response = self.client.post(self.url_subida, {}, follow=True)
-        self.assertContains(response, "No se recibió")
 
     def test_subida_sin_acceso_da_404(self):
         intruso = User.objects.create_user("intruso3", password="Bosque2026!denso")
         ProjectMembership.objects.create(user=intruso, project=self.tenant, role="member")
         self.client.force_login(intruso)
-        response = self.client.post(
-            self.url_subida, {"imagenes": [imagen_png("x.jpg")]}
-        )
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            response = self.subir(imagen_png("x.jpg"))
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.station.detections.count(), 0)
 

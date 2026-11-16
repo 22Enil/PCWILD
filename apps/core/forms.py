@@ -216,10 +216,9 @@ EXTENSIONES_VIDEO = {".mp4", ".avi", ".mov", ".webm", ".mkv"}
 # Ajuste 3: pesos con evidencia de cortes reales (acta 2026-11-15) —
 # foto máx real 3.4 MB (30 = aire para cámaras 20 MP de otros inquilinos);
 # video máx real 883 MB (1 GB = frontera sana a grabaciones largas).
+# Sin topes de cantidad: la subida es de UN archivo por petición.
 MAX_POR_ARCHIVO_MB = 30
-MAX_POR_TANDA = 20  # LEGADO: solo la subida de tanda vieja (se retira en Ajuste 3)
 MAX_VIDEO_MB = 1000
-MAX_VIDEOS_TANDA = 6  # LEGADO: ídem
 
 
 def validar_registro_imagen(archivo):

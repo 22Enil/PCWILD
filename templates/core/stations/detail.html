@@ -97,7 +97,7 @@
                 </div>
 
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
-                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <div class="d-flex align-items-center gap-2 flex-wrap" id="toolbarRegistros">
                         <h2 class="h5 mb-0">
                             <i class="bi bi-images"></i>
                             Registros <span class="text-soft" id="cuentaRegistros"
@@ -222,37 +222,64 @@
     </div>
 </section>
 
-<!-- Modal de subida de registros -->
-<div class="modal fade" id="modalSubir" tabindex="-1" aria-labelledby="tituloModalSubir" aria-hidden="true">
-    <div class="modal-dialog">
+<!-- Modal de subida de registros (Ajuste 3: cola de un archivo por petición) -->
+<div class="modal fade" id="modalSubir" tabindex="-1" aria-labelledby="tituloModalSubir" aria-hidden="true"
+     data-bs-backdrop="static">
+    <div class="modal-dialog modal-lg">
         <div class="modal-content">
-            <form method="post" enctype="multipart/form-data"
-                  action="{% url 'core:detection-upload' trap_project.pk station.pk %}">
-                {% csrf_token %}
-                <div class="modal-header">
-                    <h5 class="modal-title" id="tituloModalSubir">
-                        <i class="bi bi-upload"></i> Subir registros
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            <div class="modal-header">
+                <h5 class="modal-title" id="tituloModalSubir">
+                    <i class="bi bi-upload"></i> Subir registros a «{{ station.name }}»
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-soft mb-2">
+                    <i class="bi bi-lightbulb"></i> Sugerencia: sube los registros
+                    <b>de una estación a la vez</b>, dentro de su propia página.
                 </div>
-                <div class="modal-body">
-                    <input type="file" name="imagenes" multiple required
-                           accept=".jpg,.jpeg,.png,.webp,.mp4,.avi,.mov,.webm,.mkv,
-                                  image/jpeg,image/png,image/webp,video/mp4,video/x-msvideo,video/quicktime,video/webm,video/x-matroska"
-                           class="form-control mb-2">
-                    <div class="form-text">
-                        Hasta 20 archivos por tanda (máx. 6 videos, mezclables con fotos).
-                        Fotos: JPG/PNG/WebP, 8 MB · Videos: MP4/AVI/MOV/WebM/MKV, hasta 500 MB.
-                        AVI/MKV/MOV se convierten a MP4 para la web.
+
+                <div id="zonaSoltar" class="zona-soltar text-center p-4 border border-2 border-dashed rounded-3">
+                    <i class="bi bi-cloud-arrow-up fs-2 d-block"></i>
+                    <div class="mt-1">Arrastra aquí tus archivos, o</div>
+                    <button type="button" id="btnElegir" class="btn btn-sm btn-primary mt-2">
+                        <i class="bi bi-folder2-open"></i> Elige de tu PC
+                    </button>
+                    <div class="form-text mt-2">
+                        Fotos JPG/PNG/WebP hasta 30 MB · Videos MP4/AVI/MOV/WebM/MKV hasta 1 GB
+                        · Sin límite de cantidad. AVI/MOV/MKV se convierten a MP4.
+                    </div>
+                    <input type="file" id="entradaArchivos" multiple class="d-none"
+                           accept=".jpg,.jpeg,.png,.webp,.mp4,.avi,.mov,.webm,.mkv,image/jpeg,image/png,image/webm,video/mp4,video/x-msvideo,video/quicktime,video/webm,video/x-matroska">
+                </div>
+
+                <div id="panelCola" class="d-none mt-3">
+                    <div class="d-flex justify-content-between align-items-center gap-2">
+                        <span id="colaTitulo" class="small fw-bold">Subiendo…</span>
+                        <button type="button" id="btnDetener" class="btn btn-sm btn-outline-danger">
+                            <i class="bi bi-stop-circle"></i> Detener
+                        </button>
+                    </div>
+                    <div class="progress mt-1" style="height: 22px;" aria-hidden="true">
+                        <div id="barraCola" class="progress-bar progress-bar-striped progress-bar-animated"
+                             style="width: 0%">0%</div>
+                    </div>
+                    <div class="small text-soft mt-1">
+                        <i class="bi bi-exclamation-triangle"></i> No cierres esta pestaña mientras sube.
+                    </div>
+                    <a class="small d-block mt-1" data-bs-toggle="collapse" href="#detalleCola"
+                       role="button">Ver detalle</a>
+                    <div class="collapse" id="detalleCola">
+                        <ul id="listaCola" class="list-group list-group-flush small mt-1"
+                            style="max-height: 260px; overflow-y: auto;"></ul>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                    <button type="submit" class="btn btn-primary">
-                        <i class="bi bi-cloud-arrow-up"></i> Subir
-                    </button>
-                </div>
-            </form>
+
+                <div id="resumenCola" class="d-none mt-3"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+            </div>
         </div>
     </div>
 </div>
@@ -1389,6 +1416,230 @@
             const realX = (x + d.offsetX) / d.displayedWidth;
             const realY = (y + d.offsetY) / d.displayedHeight;
             lens.style.backgroundPosition = (realX * 100) + "% " + (realY * 100) + "%";
+        });
+
+        // --- Ajuste 3: subida moderna — cola de UN archivo por petición ------
+        // (arrastrar/soltar · barra única · reintento de red 1 vez ·
+        //  fallidos con motivo y reintento manual · Detener)
+        const urlSubir = "{% url 'core:subir-registro' trap_project.pk station.pk %}";
+        const zonaSoltar = document.getElementById("zonaSoltar");
+        const entradaArchivos = document.getElementById("entradaArchivos");
+        const panelCola = document.getElementById("panelCola");
+        const barraCola = document.getElementById("barraCola");
+        const colaTitulo = document.getElementById("colaTitulo");
+        const listaCola = document.getElementById("listaCola");
+        const resumenCola = document.getElementById("resumenCola");
+
+        let colaSubida = [];        // {archivo, estado: espera|...|ok|fallado|detenido, reintento}
+        let xhrActual = null;
+        let colaActiva = false;
+        let detenerPedido = false;
+
+        zonaSoltar.addEventListener("dragover", function (ev) {
+            ev.preventDefault();
+            zonaSoltar.classList.add("bg-body-tertiary");
+        });
+        zonaSoltar.addEventListener("dragleave", function () {
+            zonaSoltar.classList.remove("bg-body-tertiary");
+        });
+        zonaSoltar.addEventListener("drop", function (ev) {
+            ev.preventDefault();
+            zonaSoltar.classList.remove("bg-body-tertiary");
+            encolarArchivos([...ev.dataTransfer.files]);
+        });
+        document.getElementById("btnElegir").addEventListener("click", function () {
+            entradaArchivos.click();
+        });
+        entradaArchivos.addEventListener("change", function () {
+            encolarArchivos([...this.files]);
+            this.value = "";  // poder reelegir los mismos archivos
+        });
+        document.getElementById("btnDetener").addEventListener("click", function () {
+            detenerPedido = true;
+            if (xhrActual) xhrActual.abort();
+        });
+
+        function encolarArchivos(archivos) {
+            if (!archivos.length) return;
+            detenerPedido = false;
+            resumenCola.classList.add("d-none");
+            panelCola.classList.remove("d-none");
+            for (const archivo of archivos) {
+                colaSubida.push({ archivo: archivo, estado: "espera", reintento: false });
+                const li = document.createElement("li");
+                li.className = "list-group-item d-flex justify-content-between gap-2";
+                li.id = "colaItem-" + (colaSubida.length - 1);
+                const nombre = document.createElement("span");
+                nombre.className = "text-truncate";
+                nombre.textContent = archivo.name;
+                nombre.title = archivo.name;
+                const nota = document.createElement("span");
+                nota.className = "text-nowrap text-soft";
+                nota.textContent = "en espera";
+                li.append(nombre, nota);
+                listaCola.appendChild(li);
+            }
+            actualizarBarra();
+            if (!colaActiva) procesarCola();
+        }
+
+        function notaItem(i, icono, texto, clase) {
+            const li = document.getElementById("colaItem-" + i);
+            if (!li) return;
+            li.lastElementChild.textContent = icono + " " + texto;
+            li.lastElementChild.className = "text-nowrap " + (clase || "text-soft");
+        }
+
+        function terminados() {
+            return colaSubida.filter(function (it) {
+                return it.estado === "ok" || it.estado === "fallado" || it.estado === "detenido";
+            }).length;
+        }
+
+        function actualizarBarra(fraccion) {
+            const n = colaSubida.length;
+            const hechos = terminados();
+            const pct = n ? Math.min(100, Math.round(((hechos + (fraccion || 0)) / n) * 100)) : 0;
+            barraCola.style.width = pct + "%";
+            barraCola.textContent = pct + "%";
+            colaTitulo.textContent = hechos >= n
+                ? "Terminado (" + n + " archivo" + (n !== 1 ? "s" : "") + ")"
+                : "Subiendo " + (hechos + 1) + " de " + n + "…";
+        }
+
+        function subirUno(i, conReintento) {
+            return new Promise(function (resolve) {
+                const item = colaSubida[i];
+                const datos = new FormData();
+                datos.append("archivo", item.archivo);
+                const xhr = new XMLHttpRequest();
+                xhrActual = xhr;
+                xhr.open("POST", urlSubir);
+                xhr.setRequestHeader("X-CSRFToken", document.querySelector("meta[name='csrf-token']").content);
+                xhr.responseType = "json";
+                xhr.upload.onprogress = function (ev) {
+                    if (ev.lengthComputable) {
+                        notaItem(i, "⏳", Math.round((ev.loaded / ev.total) * 100) + "%");
+                        actualizarBarra(ev.loaded / ev.total);
+                    }
+                };
+                xhr.upload.onload = function () { notaItem(i, "⏳", "procesando…"); };
+                xhr.onload = function () {
+                    xhrActual = null;
+                    if (xhr.status === 200 && xhr.response && xhr.response.ok) {
+                        item.estado = "ok";
+                        notaItem(i, "✅", xhr.response.fecha_pendiente ? "subido (fecha pendiente)" : "subido");
+                        resolve("ok");
+                    } else if (xhr.status >= 500 && conReintento) {
+                        notaItem(i, "↻", "reintentando…");
+                        setTimeout(function () { resolve(subirUno(i, false)); }, 1500);
+                    } else {
+                        item.estado = "fallado";
+                        const motivo = (xhr.response && xhr.response.error) || ("error " + xhr.status);
+                        item.motivo = motivo;
+                        notaItem(i, "❌", motivo, "text-danger");
+                        resolve("fallado");
+                    }
+                };
+                xhr.onerror = function () {  // fallo de red: UN reintento automático
+                    xhrActual = null;
+                    if (conReintento && !detenerPedido) {
+                        notaItem(i, "↻", "reintentando…");
+                        setTimeout(function () { resolve(subirUno(i, false)); }, 1500);
+                    } else {
+                        item.estado = detenerPedido ? "detenido" : "fallado";
+                        item.motivo = detenerPedido ? "detenido" : "sin conexión";
+                        notaItem(i, "❌", item.motivo, "text-danger");
+                        resolve(detenerPedido ? "detenido" : "fallado");
+                    }
+                };
+                xhr.onabort = xhr.onerror;
+                xhr.send(datos);
+            });
+        }
+
+        async function procesarCola() {
+            colaActiva = true;
+            for (let i = 0; i < colaSubida.length; i++) {
+                if (detenerPedido && colaSubida[i].estado === "espera") {
+                    colaSubida[i].estado = "detenido";
+                    notaItem(i, "⏹", "detenido");
+                    continue;
+                }
+                if (colaSubida[i].estado !== "espera") continue;
+                await subirUno(i, true);
+                actualizarBarra();
+            }
+            colaActiva = false;
+            xhrActual = null;
+            finalizarCola();
+        }
+
+        function finalizarCola() {
+            const subidos = colaSubida.filter(function (it) { return it.estado === "ok"; }).length;
+            const fallidos = colaSubida.filter(function (it) { return it.estado === "fallado"; });
+            const detenidos = colaSubida.filter(function (it) { return it.estado === "detenido"; }).length;
+            if (!subidos && !fallidos.length && !detenidos) return;
+
+            resumenCola.classList.remove("d-none");
+            let html = "<div class='alert alert-success py-2 mb-2'>"
+                + "✅ " + subidos + " archivo" + (subidos !== 1 ? "s" : "") + " subido" + (subidos !== 1 ? "s" : "") + "."
+                + "</div>";
+            if (detenidos) {
+                html += "<div class='small text-soft mb-2'>⏹ " + detenidos + " detenidos por ti.</div>";
+            }
+            if (fallidos.length) {
+                html += "<div class='alert alert-danger py-2 mb-2'>"
+                    + "❌ " + fallidos.length + " fallido" + (fallidos.length !== 1 ? "s" : "") + ":"
+                    + "<ul class='small mb-0 mt-1'>";
+                for (const it of fallidos) {
+                    html += "<li></li>";  // el texto se inyecta seguro abajo
+                }
+                html += "</ul></div>"
+                    + "<button type='button' id='btnReintentarFallidos' class='btn btn-sm btn-outline-primary'>"
+                    + "<i class='bi bi-arrow-clockwise'></i> Reintentar los fallidos</button>";
+            }
+            resumenCola.innerHTML = html;
+            // Nombres de fallidos como texto (nunca HTML del servidor)
+            if (fallidos.length) {
+                const lis = resumenCola.querySelectorAll("ul li");
+                fallidos.forEach(function (it, n) {
+                    if (lis[n]) lis[n].textContent =
+                        it.archivo.name + " — " + (it.motivo || "falló la subida");
+                });
+                document.getElementById("btnReintentarFallidos").addEventListener("click", function () {
+                    const reintentar = fallidos.map(function (it) { return it.archivo; });
+                    colaSubida = [];
+                    listaCola.innerHTML = "";
+                    encolarArchivos(reintentar);
+                });
+            }
+            if (subidos) refrescarTrasSubida();
+        }
+
+        function refrescarTrasSubida() {
+            // La galería, la barra y la tira de la cola se re-renderizan
+            // desde el servidor (fuente única de verdad) sin cerrar el modal.
+            const url = location.pathname + location.search;
+            htmx.ajax("GET", url, {
+                target: "#galeriaRegistros", swap: "outerHTML", select: "#galeriaRegistros",
+            }).then(function () {
+                htmx.ajax("GET", url, {
+                    target: "#toolbarRegistros", swap: "outerHTML", select: "#toolbarRegistros",
+                }).then(function () {
+                    htmx.ajax("GET", url, {
+                        target: "#accionesEstacion", swap: "outerHTML", select: "#accionesEstacion",
+                    });
+                });
+            });
+        }
+
+        // No perder la cola por un cierre descuidado de la pestaña
+        window.addEventListener("beforeunload", function (ev) {
+            if (colaActiva) {
+                ev.preventDefault();
+                ev.returnValue = "";
+            }
         });
 
         refrescarUI();
