@@ -70,6 +70,11 @@ urlpatterns = [
         name="cambiar-fuente-fecha",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/subir/",
+        views.subir_registro,
+        name="subir-registro",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/etiquetar-lote/",
         views.bulk_assign_label,
         name="bulk-assign-label",

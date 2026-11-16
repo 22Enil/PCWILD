@@ -495,13 +495,18 @@ class SubidaRegistrosTests(BaseConMiembro):
         self.assertEqual(self.station.detections.count(), 0)
 
     def test_validador_rechaza_sobretamano(self):
-        """La regla de tamaño vive en el validador (unidad)."""
+        """La regla de tamaño vive en el validador (unidad). El tope subió
+        a 30 MB en el Ajuste 3 — se prueba parcheando la constante, no
+        fabricando el peso exacto del día."""
+        from unittest.mock import patch
+        from . import forms
         from .forms import validar_registro_imagen
         grande = imagen_png("grande.jpg")
-        grande.size = 9 * 1024 * 1024
-        error = validar_registro_imagen(grande)
+        grande.size = forms.MAX_POR_ARCHIVO_MB * 1024 * 1024 + 1
+        with patch.object(forms, "MAX_POR_ARCHIVO_MB", 1):
+            error = validar_registro_imagen(grande)
         self.assertIsNotNone(error)
-        self.assertIn("8 MB", error)
+        self.assertIn("1 MB", error)
 
     def test_validador_acepta_imagen_correcta(self):
         from .forms import validar_registro_imagen

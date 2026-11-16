@@ -213,10 +213,13 @@ class StationForm(PasoWizardForm):
 
 EXTENSIONES_IMAGEN = {".jpg", ".jpeg", ".png", ".webp"}
 EXTENSIONES_VIDEO = {".mp4", ".avi", ".mov", ".webm", ".mkv"}
-MAX_POR_ARCHIVO_MB = 8
-MAX_POR_TANDA = 20  # archivos por tanda (mezcla fotos+videos)
-MAX_VIDEO_MB = 500  # acuerdos T3: el límite vive en constantes removibles
-MAX_VIDEOS_TANDA = 6
+# Ajuste 3: pesos con evidencia de cortes reales (acta 2026-11-15) —
+# foto máx real 3.4 MB (30 = aire para cámaras 20 MP de otros inquilinos);
+# video máx real 883 MB (1 GB = frontera sana a grabaciones largas).
+MAX_POR_ARCHIVO_MB = 30
+MAX_POR_TANDA = 20  # LEGADO: solo la subida de tanda vieja (se retira en Ajuste 3)
+MAX_VIDEO_MB = 1000
+MAX_VIDEOS_TANDA = 6  # LEGADO: ídem
 
 
 def validar_registro_imagen(archivo):

@@ -508,21 +508,34 @@ def _contexto_cola(station):
     10 minutos estancado (un video largo legítimo no debe parecer muerto).
     """
     trabajos = list(station.detection_jobs.order_by("-created_at")[:50])
-    activos = [t for t in trabajos if t.estado in ("pendiente", "procesando")]
     en_proceso = [t for t in trabajos if t.estado == "procesando"]
+    # Ajuste 3: los trabajos nacen por archivo — puede haber cientos
+    # activos. El conteo mira TODOS los activos; los últimos 50 listados
+    # solo alimentan fallos/errores del panel.
+    ids_activos = list(
+        station.detection_jobs.filter(estado__in=("pendiente", "procesando"))
+        .values_list("pk", flat=True)
+    )
 
     restantes = 0
     lote_en_proceso = 0
-    if activos:
+    if ids_activos:
         base = Detection.objects.filter(
-            jobs__in=[t.pk for t in activos], eliminado_en__isnull=True
+            jobs__in=ids_activos, eliminado_en__isnull=True
         ).distinct()
         restantes = base.filter(predictions__isnull=True).distinct().count()
         # el "X/Y" es el lote que el trabajador tiene entre manos (los
         # hechos de jobs zombis no inflan la cuenta)
-        lote_en_proceso = Detection.objects.filter(
-            jobs__in=[t.pk for t in en_proceso], eliminado_en__isnull=True
-        ).distinct().count() if en_proceso else restantes
+        ids_proceso = list(
+            station.detection_jobs.filter(estado="procesando")
+            .values_list("pk", flat=True)
+        )
+        lote_en_proceso = (
+            Detection.objects.filter(
+                jobs__in=ids_proceso, eliminado_en__isnull=True
+            ).distinct().count()
+            if ids_proceso else restantes
+        )
     total = max(lote_en_proceso, restantes)
 
     # fallidos reintentables (sin predicción y con intentos disponibles)
@@ -548,7 +561,7 @@ def _contexto_cola(station):
         for t in en_proceso
     )
     return {
-        "cola_activa": bool(activos),
+        "cola_activa": bool(ids_activos),
         "cola_procesando": bool(en_proceso),
         "cola_total": total,
         "cola_restantes": restantes,
@@ -655,6 +668,92 @@ class StationDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, DetailV
         return context
 
 
+def _procesar_registro_subida(station, archivo):
+    """Procesa UN archivo subido (Ajuste 3: lo comparten la subida de
+    tanda legada y la nueva subida de uno por uno). Devuelve
+    (detection, error, fecha_pendiente); error != None = rechazado y
+    sin registro.
+
+    La maquinaria es la de siempre, intacta: validación (extensiones,
+    pesos, Pillow/ffprobe contra archivos falsos), EXIF del ORIGINAL
+    antes de cualquier conversión (las 5 fechas van a la base; si falla
+    queda pendiente y lo rescata el trabajador), y AVI/MKV/MOV→MP4
+    guardando SOLO el MP4 con la fecha estampada y el nombre original
+    conservado en el registro.
+    """
+    from .forms import EXTENSIONES_VIDEO, validar_registro
+    from .video import convertir_a_mp4, es_video_valido, requiere_conversion
+
+    error = validar_registro(archivo)
+    if error:
+        return None, error, False
+
+    detection = station.detections.create(image=archivo)
+    metadata = registrar_metadatos(detection)
+
+    es_video = os.path.splitext(archivo.name)[1].lower() in EXTENSIONES_VIDEO
+    if es_video and not es_video_valido(detection.image.path):
+        detection.delete()
+        return None, f'"{archivo.name}": el archivo no es un video válido.', False
+
+    if requiere_conversion(archivo.name):
+        ruta_original = detection.image.path
+        fecha_iso = (
+            detection.captured_at.isoformat() if detection.captured_at else None
+        )
+        mp4 = convertir_a_mp4(ruta_original, fecha_iso=fecha_iso)
+        if mp4 is None:
+            detection.delete()
+            return None, f'"{archivo.name}": no se pudo convertir a MP4 (¿ffmpeg?).', False
+        nombre_mp4 = os.path.splitext(os.path.basename(archivo.name))[0] + ".mp4"
+        ruta_vieja = detection.image.name
+        detection.image.save(nombre_mp4, ContentFile(mp4), save=True)
+        detection.image.storage.delete(ruta_vieja)
+        # detection_path reescribe original_filename con el nombre MP4:
+        # el registro conserva el nombre ORIGINAL del archivo subido
+        Detection.objects.filter(pk=detection.pk).update(
+            original_filename=os.path.basename(archivo.name)
+        )
+        detection.original_filename = os.path.basename(archivo.name)
+
+    return detection, None, metadata.estado == "pendiente"
+
+
+@project_member_required()
+@require_POST
+def subir_registro(request, pk, station_pk):
+    """Subida moderna (Ajuste 3): UN archivo por petición.
+
+    El navegador lleva una cola y manda los archivos de a uno; la
+    respuesta es JSON para pintar el estado en el panel (ok + pk del
+    registro, o el motivo del rechazo). Los rechazos son deterministas
+    (extensión, peso, archivo falso) — el reintento automático del
+    navegador aplica solo a fallos de red, no a estos. El trabajo de IA
+    nace con el archivo ("sube y se va"): un trabajo es solo una fila;
+    el trabajador los come de a uno, sin dormir mientras haya pendiente.
+    """
+    from django.http import JsonResponse  # noqa: E402
+
+    station = _estacion_con_acceso(request, pk, station_pk)
+    archivo = request.FILES.get("archivo")
+    if archivo is None:
+        return JsonResponse(
+            {"ok": False, "error": "No se recibió ningún archivo."}, status=400
+        )
+
+    detection, error, pendiente = _procesar_registro_subida(station, archivo)
+    if error:
+        return JsonResponse({"ok": False, "error": error}, status=422)
+
+    if station.project.use_ai:
+        trabajo = station.detection_jobs.create(total=1)
+        trabajo.detections.add(detection)
+
+    return JsonResponse(
+        {"ok": True, "registro": detection.pk, "fecha_pendiente": pendiente}
+    )
+
+
 @project_member_required()
 @require_POST
 def detection_upload(request, pk, station_pk):
@@ -677,10 +776,8 @@ def detection_upload(request, pk, station_pk):
         return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
     from .forms import (
-        EXTENSIONES_VIDEO,
         MAX_POR_TANDA,
         MAX_VIDEOS_TANDA,
-        validar_registro,
     )
 
     errores = []
@@ -697,52 +794,17 @@ def detection_upload(request, pk, station_pk):
         )
         return redirect("core:station-detail", pk=pk, station_pk=station_pk)
 
+    # Ajuste 3: la maquinaria por archivo vive en _procesar_registro_subida
+    # (el mismo código que usa la subida nueva de uno por uno).
     for archivo in archivos:
-        error = validar_registro(archivo)
+        detection, error, pendiente = _procesar_registro_subida(station, archivo)
         if error:
             errores.append(error)
             continue
-        detection = station.detections.create(image=archivo)
-
-        # T1: EXIF del ORIGINAL antes de cualquier conversión — la base
-        # siempre respalda las fechas (acuerdo T3 #4).
-        metadata = registrar_metadatos(detection)
-        if metadata.estado == "pendiente":
-            pendientes += 1
-
-        # T3: ffprobe valida que TODO video sea real (el Pillow.verify de
-        # los videos); lo que el navegador no reproduce se convierte a MP4
-        # y se guarda SOLO el MP4 (original descartado, fecha estampada).
-        es_video = os.path.splitext(archivo.name)[1].lower() in EXTENSIONES_VIDEO
-        if es_video and not es_video_valido(detection.image.path):
-            detection.delete()
-            errores.append(f'"{archivo.name}": el archivo no es un video válido.')
-            continue
-        if requiere_conversion(archivo.name):
-            ruta_original = detection.image.path
-            fecha_iso = (
-                detection.captured_at.isoformat() if detection.captured_at else None
-            )
-            mp4 = convertir_a_mp4(ruta_original, fecha_iso=fecha_iso)
-            if mp4 is None:
-                detection.delete()
-                errores.append(
-                    f'"{archivo.name}": no se pudo convertir a MP4 (¿ffmpeg?).'
-                )
-                continue
-            nombre_mp4 = os.path.splitext(os.path.basename(archivo.name))[0] + ".mp4"
-            ruta_vieja = detection.image.name
-            detection.image.save(nombre_mp4, ContentFile(mp4), save=True)
-            detection.image.storage.delete(ruta_vieja)
-            # detection_path reescribe original_filename con el nombre MP4:
-            # el registro conserva el nombre ORIGINAL del archivo subido
-            Detection.objects.filter(pk=detection.pk).update(
-                original_filename=os.path.basename(archivo.name)
-            )
-            detection.original_filename = os.path.basename(archivo.name)
-
         registros_nuevos.append(detection)
         aceptadas += 1
+        if pendiente:
+            pendientes += 1
 
     # T2: la cola nace con la subida (si el proyecto usa IA)
     if registros_nuevos and station.project.use_ai:

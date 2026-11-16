@@ -770,3 +770,131 @@ class VerPrediccionVideoTests(BaseConMiembro):
         espejo = self.detection.image.name.replace("/records/", "/records_ia/")
         raiz, _ = os.path.splitext(espejo)
         self.assertTrue(_storage_t3.exists(raiz + ".jpg"))
+
+
+# --- Ajuste 3: subida de UN archivo por peticion -----------------------------
+
+from .tests_projects import imagen_png  # noqa: E402
+
+
+class SubidaPorArchivoTests(BaseConMiembro):
+    """Ajuste 3 paso 1: endpoint subir-registro (cola del navegador).
+
+    Misma maquinaria por archivo que la tanda legada + trabajo de IA
+    por archivo. Rechazos deterministas = 422 con motivo (el reintento
+    automatico del navegador es solo para fallos de red)."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="PorArchivo", project_type="monitoreo", use_ai=True,
+        )
+        self.station = Station.objects.create(
+            project=self.trap, name="E1", latitude=-9.18, longitude=-75.01
+        )
+        self.url = reverse(
+            "core:subir-registro",
+            kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+        )
+
+    def subir(self, uploaded):
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            return self.client.post(self.url, {"archivo": uploaded})
+
+    def test_foto_ok_crea_registro_y_trabajo(self):
+        response = self.subir(imagen_png("cam_0100.jpg"))
+        self.assertEqual(response.status_code, 200)
+        datos = response.json()
+        self.assertTrue(datos["ok"])
+        self.assertEqual(Detection.objects.filter(station=self.station).count(), 1)
+        # Trabajo de IA por archivo: uno, de un registro
+        trabajos = DetectionJob.objects.filter(station=self.station)
+        self.assertEqual(trabajos.count(), 1)
+        self.assertEqual(trabajos.first().total, 1)
+        self.assertEqual(trabajos.first().detections.count(), 1)
+
+    def test_dos_archivos_dos_trabajos_independientes(self):
+        self.subir(imagen_png("cam_0101.jpg"))
+        self.subir(imagen_png("cam_0102.jpg"))
+        self.assertEqual(DetectionJob.objects.filter(station=self.station).count(), 2)
+        self.assertEqual(Detection.objects.filter(station=self.station).count(), 2)
+
+    def test_sin_ia_no_nace_trabajo(self):
+        self.trap.use_ai = False
+        self.trap.save()
+        self.subir(imagen_png("cam_0103.jpg"))
+        self.assertEqual(DetectionJob.objects.filter(station=self.station).count(), 0)
+        self.assertEqual(Detection.objects.filter(station=self.station).count(), 1)
+
+    def test_falso_jpg_rechazado_sin_crear_nada(self):
+        falso = SimpleUploadedFile(
+            "falso.jpg", b"esto no es una imagen", content_type="image/jpeg"
+        )
+        response = self.subir(falso)
+        self.assertEqual(response.status_code, 422)
+        self.assertFalse(response.json()["ok"])
+        self.assertIn("imagen", response.json()["error"])
+        self.assertEqual(Detection.objects.filter(station=self.station).count(), 0)
+
+    def test_basura_de_camara_rechazada(self):
+        # .tls/.ctg/.uuid de las camaras: su destino es la lista de fallidos
+        basura = SimpleUploadedFile("indice.tls", b"x" * 10, content_type="application/octet-stream")
+        response = self.subir(basura)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("formato no permitido", response.json()["error"])
+
+    def test_peso_excedido_rechazado(self):
+        from . import forms
+        foto = SimpleUploadedFile(
+            "gigante.jpg", b"x" * 10, content_type="image/jpeg"
+        )
+        with patch.object(forms, "MAX_POR_ARCHIVO_MB", 0.000001):
+            response = self.subir(foto)
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("máximo", response.json()["error"])
+
+    def test_sin_archivo_responde_400(self):
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            response = self.client.post(self.url)
+        self.assertEqual(response.status_code, 400)
+
+    def test_exif_fallido_el_registro_queda_pendiente(self):
+        from .exif import ExiftoolError
+        with patch("apps.core.exif.extraer_fechas", side_effect=ExiftoolError("x")):
+            response = self.subir(imagen_png("cam_0104.jpg"))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+        self.assertTrue(response.json()["fecha_pendiente"])
+        deteccion = Detection.objects.get(station=self.station)
+        self.assertEqual(deteccion.metadata.estado, "pendiente")
+
+    @unittest.skipUnless(HAY_FFMPEG, "ffmpeg no está instalado")
+    def test_avi_se_convierte_y_nace_su_trabajo(self):
+        with open(generar_avi(), "rb") as archivo_avi:
+            contenido = archivo_avi.read()
+        uploaded = SimpleUploadedFile(
+            "cam_0001.avi", contenido, content_type="video/x-msvideo"
+        )
+        response = self.subir(uploaded)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+        deteccion = Detection.objects.get(station=self.station)
+        self.assertTrue(deteccion.image.name.lower().endswith(".mp4"))
+        self.assertEqual(deteccion.original_filename, "cam_0001.avi")
+        self.assertEqual(DetectionJob.objects.filter(station=self.station).count(), 1)
+
+    def test_estacion_ajena_rechazada(self):
+        ajeno = self.crear_proyecto_ajeno("AjenoSubida")
+        estacion_ajena = Station.objects.create(
+            project=ajeno, name="EA", latitude=-9.2, longitude=-75.0
+        )
+        url_ajena = reverse(
+            "core:subir-registro",
+            kwargs={"pk": ajeno.pk, "station_pk": estacion_ajena.pk},
+        )
+        with override_settings(MEDIA_ROOT=tempfile.mkdtemp()):
+            response = self.client.post(
+                url_ajena, {"archivo": imagen_png("robo.jpg")}
+            )
+        self.assertEqual(response.status_code, 404)
