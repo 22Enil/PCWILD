@@ -949,11 +949,10 @@ def eliminar_deteccion(request, pk, station_pk, detection_id):
 
 
 def _borrar_archivos_registro(detection):
-    """Borra del disco el archivo del registro y su copia anotada en
-    .../records_ia/ (la de "Ver predicción → Guardar", si existe)."""
+    """Borra del disco el archivo del registro (las copias anotadas ya no
+    existen: todo se dibuja al vuelo o es temporal — acuerdo 2026-11-19)."""
     if not detection.image:
         return
-    _storage.delete(_ruta_espejo_ia(detection))
     detection.image.storage.delete(detection.image.name)
 
 
@@ -1788,18 +1787,6 @@ from django.core.files.base import ContentFile  # noqa: E402
 from django.core.files.storage import default_storage as _storage  # noqa: E402
 
 
-def _ruta_espejo_ia(detection):
-    """.../records/e12_abcd.jpg -> .../records_ia/e12_abcd.jpg
-
-    En videos, la copia anotada es un FOTOGRAMA: se guarda como .jpg
-    aunque el registro sea .mp4."""
-    espejo = detection.image.name.replace("/records/", "/records_ia/")
-    if detection.es_video:
-        raiz, _ext = os.path.splitext(espejo)
-        espejo = raiz + ".jpg"
-    return espejo
-
-
 def _fuente_anotacion(dibujo, ancho, alto):
     """Fuente para los tags: Arial bold si está, la de PIL si no."""
     from PIL import ImageFont
@@ -1937,8 +1924,6 @@ def prediccion_json(request, pk, station_pk, detection_id):
     if error:
         return error
 
-    ruta_guardada = _ruta_espejo_ia(detection)
-    ya_guardada = _storage.exists(ruta_guardada)
     return JsonResponse(
         {
             "archivo": detection.original_filename,
@@ -1949,8 +1934,6 @@ def prediccion_json(request, pk, station_pk, detection_id):
             "segundo_ganador": (
                 _segundo_ganador(detection) if detection.es_video else None
             ),
-            "guardada": ya_guardada,
-            "guardada_url": _storage.url(ruta_guardada) if ya_guardada else None,
             "predicciones": [
                 {
                     "modelo": p.model_name,
@@ -1968,32 +1951,29 @@ def prediccion_json(request, pk, station_pk, detection_id):
 
 @project_member_required()
 def prediccion_imagen(request, pk, station_pk, detection_id):
-    """Imagen anotada: la copia guardada si existe; si no, dibujada al vuelo."""
+    """Imagen anotada, dibujada al vuelo desde las bboxes guardadas
+    (el modelo nunca se vuelve a correr — sin copias persistentes)."""
     station, detection, error = _prediccion_o_404(request, pk, station_pk, detection_id)
     if error:
         return error
-
-    ruta_guardada = _ruta_espejo_ia(detection)
-    if _storage.exists(ruta_guardada):
-        with _storage.open(ruta_guardada, "rb") as archivo:
-            return HttpResponse(archivo.read(), content_type="image/jpeg")
     return HttpResponse(_dibujar_prediccion(detection), content_type="image/jpeg")
 
 
 @project_member_required()
-@require_POST
-def prediccion_guardar(request, pk, station_pk, detection_id):
-    """Guarda la copia anotada en .../records_ia/ (estructura espejo)."""
+def prediccion_descargar(request, pk, station_pk, detection_id):
+    """Descarga la imagen anotada con el new_filename convencional.
+    Se dibuja al vuelo: nada se acumula en el servidor (acuerdo con Enil
+    2026-11-19 — "Guardar copia" retirado: conservar = descargar)."""
     station, detection, error = _prediccion_o_404(request, pk, station_pk, detection_id)
     if error:
         return error
-
-    ruta_guardada = _ruta_espejo_ia(detection)
-    contenido = _dibujar_prediccion(detection)
-    if _storage.exists(ruta_guardada):
-        _storage.delete(ruta_guardada)
-    _storage.save(ruta_guardada, ContentFile(contenido))
-    return JsonResponse({"guardada": True, "url": _storage.url(ruta_guardada)})
+    respuesta = HttpResponse(
+        _dibujar_prediccion(detection), content_type="image/jpeg"
+    )
+    respuesta["Content-Disposition"] = (
+        'attachment; filename="' + _nombre_descarga(detection, "jpg") + '"'
+    )
+    return respuesta
 
 
 # --- Ajuste 3 (pieza 2): video anotado bajo demanda -------------------------
@@ -2010,16 +1990,21 @@ def _ruta_video_anotado(detection):
     return os.path.join(settings.MEDIA_ROOT, "videos_anotados", f"det_{detection.pk}.mp4")
 
 
-def _nombre_descarga_video(detection):
-    """Nombre de descarga con la convención new_filename (acta CSV)."""
+def _nombre_descarga(detection, extension):
+    """Nombre de DESCARGA con la convención new_filename (acta CSV): el
+    archivo del servidor nunca se renombra — el usuario lo recibe así."""
     fecha_real = detection.fecha_efectiva
     etiqueta = detection.label
     if fecha_real is None or etiqueta is None:
-        return f"video_anotado_{detection.pk}.mp4"
+        return f"anotado_{detection.pk}.{extension}"
     local = timezone.localtime(fecha_real)
     sello = local.strftime("%Y%m%d") + "__" + local.strftime("%H%M%S")
     estacion_limpia = detection.station.name.replace("_", "").replace(" ", "")
-    return f"{estacion_limpia}__{sello}__{_especie_para_archivo(etiqueta)}.mp4"
+    return f"{estacion_limpia}__{sello}__{_especie_para_archivo(etiqueta)}.{extension}"
+
+
+def _nombre_descarga_video(detection):
+    return _nombre_descarga(detection, "mp4")
 
 
 def _trabajo_video_anotado(detection):

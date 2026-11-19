@@ -625,7 +625,9 @@ class VerPrediccionTests(BaseConMiembro):
         self.assertEqual(datos["archivo"], "cam_0001.jpg")
         self.assertEqual(datos["sugerencia"]["label"], "persona")
         self.assertEqual(len(datos["predicciones"]), 1)
-        self.assertFalse(datos["guardada"])
+        # "Guardar copia" retirado (acuerdo 2026-11-19): el json ya no
+        # reporta copias persistentes — conservar = descargar.
+        self.assertNotIn("guardada", datos)
 
     def test_imagen_se_dibuja_bajo_demanda_con_las_cajas(self):
         response = self.client.get(self.url("imagen"))
@@ -635,20 +637,18 @@ class VerPrediccionTests(BaseConMiembro):
         con_cajas = _PILImage.open(io.BytesIO(response.content))
         self.assertEqual(con_cajas.size, (300, 200))
 
-    def test_guardar_escribe_el_espejo_y_luego_se_carga_directo(self):
-        response = self.client.post(self.url("guardar"))
-        datos = response.json()
-        self.assertTrue(datos["guardada"])
+    def test_descargar_sirve_jpg_con_nombre_convencional(self):
+        response = self.client.get(self.url("descargar"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertIn(".jpg", response["Content-Disposition"])
+        # es la imagen anotada de verdad
+        con_cajas = _PILImage.open(io.BytesIO(response.content))
+        self.assertEqual(con_cajas.size, (300, 200))
+        # y no deja copia en el servidor
         ruta_espejo = self.detection.image.name.replace("/records/", "/records_ia/")
-        self.assertTrue(default_storage.exists(ruta_espejo))
-
-        # el json ahora reporta copia guardada y la imagen la sirve directa
-        datos_json = self.client.get(self.url("json")).json()
-        self.assertTrue(datos_json["guardada"])
-        self.assertIn("/records_ia/", datos_json["guardada_url"])
-        imagen = self.client.get(self.url("imagen"))
-        with default_storage.open(ruta_espejo, "rb") as archivo:
-            self.assertEqual(imagen.content, archivo.read())
+        self.assertFalse(default_storage.exists(ruta_espejo))
 
     def test_sin_predicciones_da_404(self):
         buffer = io.BytesIO()

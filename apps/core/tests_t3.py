@@ -747,12 +747,13 @@ class VerPrediccionVideoTests(BaseConMiembro):
         datos = self.client.get(self.url("json")).json()
         self.assertEqual(datos["segundo_ganador"], 1)
 
-    def test_guardar_copia_como_jpg_en_records_ia(self):
-        respuesta = self.client.post(self.url("guardar"))
-        self.assertTrue(respuesta.json()["guardada"])
-        espejo = self.detection.image.name.replace("/records/", "/records_ia/")
-        raiz, _ = os.path.splitext(espejo)
-        self.assertTrue(_storage_t3.exists(raiz + ".jpg"))
+    def test_descargar_el_fotograma_anotado(self):
+        respuesta = self.client.get(self.url("descargar"))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("attachment", respuesta["Content-Disposition"])
+        self.assertIn(".jpg", respuesta["Content-Disposition"])
+        con_marco = _PILImage.open(io.BytesIO(respuesta.content))
+        self.assertEqual(con_marco.size, (320, 240))
 
 
 # --- Ajuste 3: subida de UN archivo por peticion -----------------------------
@@ -1078,7 +1079,7 @@ class RenderVideoAnotadoTests(unittest.TestCase):
     @unittest.skipUnless(HAY_FFMPEG and HAY_CV2, "requiere ffmpeg y cv2")
     def test_renderiza_cada_fotograma_con_su_caja(self):
         import importlib.util as _ilu
-        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         especificacion = _ilu.spec_from_file_location(
             "trabajador_render", os.path.join(base, "scripts", "trabajador.py")
         )
@@ -1099,9 +1100,53 @@ class RenderVideoAnotadoTests(unittest.TestCase):
             ruta_av, salida, clasificar_falso
         )
         self.assertIsNotNone(resultado)
-        fotogramas, _ = resultado
+        fotogramas, _, analizados = resultado
         self.assertGreater(fotogramas, 5)
-        self.assertEqual(len(llamadas), fotogramas)  # TODOS los fotogramas
+        # Densidad (acuerdo 2026-11-19): se analizan MENOS de los escritos
+        self.assertLess(analizados, fotogramas)
+        self.assertEqual(len(llamadas), analizados)
+        self.assertGreater(len(llamadas), 0)
         self.assertTrue(os.path.exists(salida))
         self.assertGreater(os.path.getsize(salida), 0)
         os.remove(salida)
+
+
+class DensidadVideoAnotadoTests(unittest.TestCase):
+    """La densidad del render denso (acuerdo 2026-11-19): hasta 10
+    fotogramas analizados por segundo, tope 150 por clip, uniformes.
+    Función pura — no requiere cv2."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util as _ilu
+        base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        especificacion = _ilu.spec_from_file_location(
+            "trabajador_densidad", os.path.join(base, "scripts", "trabajador.py")
+        )
+        cls.trabajador = _ilu.module_from_spec(especificacion)
+        especificacion.loader.exec_module(cls.trabajador)
+
+    def test_diez_por_segundo(self):
+        # 10 s a 30 fps = 300 fotogramas -> 100 analizados
+        numeros = self.trabajador.fotogramas_densos(300, 30.0)
+        self.assertEqual(len(numeros), 100)
+
+    def test_tope_total_150(self):
+        # 60 s a 30 fps pediria 600 -> el tope lo corta en 150
+        numeros = self.trabajador.fotogramas_densos(1800, 30.0)
+        self.assertEqual(len(numeros), 150)
+
+    def test_uniformes_con_extremos(self):
+        numeros = self.trabajador.fotogramas_densos(300, 30.0)
+        self.assertEqual(numeros[0], 0)          # el primero
+        self.assertEqual(numeros[-1], 299)       # y el último
+        saltos = [b - a for a, b in zip(numeros, numeros[1:])]
+        self.assertLessEqual(max(saltos) - min(saltos), 1)  # uniformes
+
+    def test_clip_corto_analiza_todo_cabe(self):
+        # 1 s a 15 fps = 15 fotogramas; 10/s pide 10
+        numeros = self.trabajador.fotogramas_densos(15, 15.0)
+        self.assertEqual(len(numeros), 10)
+
+    def test_video_vacio(self):
+        self.assertEqual(self.trabajador.fotogramas_densos(0, 30.0), [])

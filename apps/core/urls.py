@@ -135,9 +135,9 @@ urlpatterns = [
         name="prediccion-imagen",
     ),
     path(
-        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/prediccion/guardar/",
-        views.prediccion_guardar,
-        name="prediccion-guardar",
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/prediccion/descargar/",
+        views.prediccion_descargar,
+        name="prediccion-descargar",
     ),
     path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/video-anotado/solicitar/",

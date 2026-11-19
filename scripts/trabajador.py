@@ -284,7 +284,27 @@ def procesar_video(ruta_video, modo, tempdir):
 # --- Ajuste 3 (pieza 2): video anotado bajo demanda ----------------------------
 # Modo de VISUALIZACIÓN aparte (acta: no se toca ni combina la detección
 # muestreada): el usuario pide ver su video etiquetado y el trabajador
-# analiza TODOS los fotogramas dibujando recuadros y etiquetas.
+# dibuja recuadros y etiquetas. DENSIDAD (acuerdo 2026-11-19, tras el
+# bautismo de fuego real): analizar hasta 10 fotogramas por segundo de
+# video con tope total por clip — el recuadro se mantiene entre análisis
+# (0.1 s a plena densidad: imperceptible) y la PC no sufre.
+
+FPS_ANALISIS_ANOTADO = 10
+TOPE_FOTOGRAMAS_ANOTADO = 150
+
+
+def fotogramas_densos(total_fotogramas, fps, por_segundo=FPS_ANALISIS_ANOTADO,
+                      tope=TOPE_FOTOGRAMAS_ANOTADO):
+    """Números de fotograma a ANALIZAR en el render denso: uniformemente
+    repartidos (incluye el primero y el último), hasta por_segundo por
+    cada segundo de video y nunca más de tope en total."""
+    import math
+    if total_fotogramas <= 0:
+        return []
+    segundos = total_fotogramas / max(fps, 1.0)
+    cantidad = max(1, min(math.ceil(segundos * por_segundo), tope, total_fotogramas))
+    return sorted({round(i * (total_fotogramas - 1) / max(cantidad - 1, 1))
+                   for i in range(cantidad)})
 
 
 def _clasificador_denso():
@@ -314,12 +334,16 @@ def _clasificador_denso():
 
 
 def renderizar_video_anotado(ruta_video, ruta_salida, clasificar):
-    """Re-renderiza el video: CADA fotograma se analiza y se dibujan sus
-    cajas (etiqueta + confianza). Devuelve (fotogramas, segundos) o None.
+    """Re-renderiza el video dibujando recuadros y etiquetas.
 
-    La salida se escribe primero con mp4v y se transcodifica a H.264 con
-    ffmpeg (reproducible en navegador, como la conversión de subida).
-    Sin audio (nota del acta: las cámaras trampa no aportan audio útil).
+    Densidad (acuerdo 2026-11-19): se ANALIZAN hasta 10 fotogramas por
+    segundo (tope 150 por clip, uniformes) y entre análisis se mantiene
+    el último recuadro — a plena densidad la caja se refresca cada 0.1 s
+    (imperceptible) con una fracción del costo. TODOS los fotogramas se
+    escriben. Devuelve (fotogramas, segundos, analizados) o None.
+
+    La salida se escribe con mp4v y se transcodifica a H.264 con ffmpeg
+    (reproducible en navegador). Sin audio (nota del acta).
     """
     import cv2
     import subprocess as sp
@@ -330,6 +354,8 @@ def renderizar_video_anotado(ruta_video, ruta_salida, clasificar):
     fps = captura.get(cv2.CAP_PROP_FPS) or 25.0
     ancho = int(captura.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
     alto = int(captura.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
+    total_estimado = int(captura.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    a_analizar = set(fotogramas_densos(total_estimado, fps))
 
     temporal = ruta_salida + ".mp4v.mp4"
     escritor = cv2.VideoWriter(
@@ -339,20 +365,26 @@ def renderizar_video_anotado(ruta_video, ruta_salida, clasificar):
         captura.release()
         return None
 
+    def _dibujar(frame, cajas):
+        for etiqueta, conf, x1, y1, x2, y2 in cajas:
+            cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 2)
+            texto = f"{etiqueta} {conf:.0%}"
+            base_y = max(14, y1 - 6)
+            cv2.putText(frame, texto, (x1, base_y),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3)
+            cv2.putText(frame, texto, (x1, base_y),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
+
     n = 0
+    cajas_actuales = []
     try:
         while True:
             ok, frame = captura.read()
             if not ok:
                 break
-            for etiqueta, conf, x1, y1, x2, y2 in clasificar(frame):
-                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 2)
-                texto = f"{etiqueta} {conf:.0%}"
-                base_y = max(14, y1 - 6)
-                cv2.putText(frame, texto, (x1, base_y),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3)
-                cv2.putText(frame, texto, (x1, base_y),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
+            if n in a_analizar:
+                cajas_actuales = clasificar(frame)
+            _dibujar(frame, cajas_actuales)
             escritor.write(frame)
             n += 1
     finally:
@@ -374,7 +406,7 @@ def renderizar_video_anotado(ruta_video, ruta_salida, clasificar):
         os.remove(temporal)
     if transcodificado.returncode != 0:
         return None
-    return n, n / max(fps, 1.0)
+    return n, n / max(fps, 1.0), len([i for i in a_analizar if i < n])
 
 
 def procesar_video_anotado(base, token, datos):
@@ -396,12 +428,14 @@ def procesar_video_anotado(base, token, datos):
         resultado = renderizar_video_anotado(ruta_temp, destino, _clasificador_denso())
         if resultado is None:
             raise RuntimeError("no se pudo renderizar el video (¿codec?)")
-        fotogramas, segundos = resultado
+        fotogramas, segundos, analizados = resultado
         post_json(f"{base}/api/trabajador/video-anotado/", token, {
             "job_id": trabajo["id"], "ok": True, "ruta": destino,
-            "fotogramas": fotogramas, "segundos": round(segundos, 1),
+            "fotogramas": fotogramas, "analizados": analizados,
+            "segundos": round(segundos, 1),
         })
-        print(f"  copia anotada lista: {fotogramas} fotogramas ({segundos:.0f}s)")
+        print(f"  copia anotada lista: {fotogramas} fotogramas "
+              f"({analizados} analizados, {segundos:.0f}s)")
     except Exception as error:
         try:
             post_json(f"{base}/api/trabajador/video-anotado/", token, {
