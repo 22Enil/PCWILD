@@ -1047,6 +1047,16 @@ class DetectionJob(models.Model):
         Station, on_delete=models.CASCADE, related_name="detection_jobs"
     )
     detections = models.ManyToManyField(Detection, related_name="jobs")
+    # Ajuste 3 (pieza 2): la cola también lleva trabajos de visualización —
+    # el video anotado bajo demanda es un trabajo aparte que NO toca la
+    # detección científica muestreada (acta: modos separados).
+    TIPO_CHOICES = [
+        ("deteccion", "Detección (muestreo científico)"),
+        ("video_anotado", "Video anotado bajo demanda"),
+    ]
+    tipo = models.CharField(
+        max_length=20, choices=TIPO_CHOICES, default="deteccion",
+    )
     estado = models.CharField(
         max_length=10, choices=ESTADO_CHOICES, default="pendiente"
     )

@@ -140,6 +140,40 @@ urlpatterns = [
         name="prediccion-guardar",
     ),
     path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/video-anotado/solicitar/",
+        views.video_anotado_solicitar,
+        name="solicitar-video-anotado",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/video-anotado/estado/",
+        views.video_anotado_estado,
+        name="estado-video-anotado",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/video-anotado/ver/",
+        lambda request, pk, station_pk, detection_id: views.video_anotado_archivo(
+            request, pk, station_pk, detection_id, descargar=False
+        ),
+        name="ver-video-anotado",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/video-anotado/descargar/",
+        lambda request, pk, station_pk, detection_id: views.video_anotado_archivo(
+            request, pk, station_pk, detection_id, descargar=True
+        ),
+        name="descargar-video-anotado",
+    ),
+    path(
+        "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/<int:detection_id>/video-anotado/descartar/",
+        views.video_anotado_descartar,
+        name="descartar-video-anotado",
+    ),
+    path(
+        "api/trabajador/video-anotado/",
+        views.trabajador_video_anotado,
+        name="api-trabajador-video-anotado",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/registros/aceptar-sugerencias-ia/",
         views.aceptar_sugerencias_ia,
         name="aceptar-sugerencias-ia",

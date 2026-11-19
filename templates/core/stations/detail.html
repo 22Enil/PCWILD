@@ -362,16 +362,22 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
-                <div class="text-center bg-body-tertiary rounded p-2 mb-3">
+                <div class="text-center bg-body-tertiary rounded p-2 mb-3" id="predContenedorImagen">
                     <img id="predImagen" alt="Registro con cajas de la predicción"
                          class="img-fluid" style="max-height: 60vh; object-fit: contain;">
                 </div>
                 <p class="small text-soft mb-1 d-none" id="predNotaVideo"></p>
                 <h6 class="small text-soft mb-1">Cadena de modelos (la última es la sugerencia):</h6>
                 <ul class="list-group list-group-flush small" id="predLista"></ul>
+                <!-- Ajuste 3 (pieza 2): video anotado bajo demanda -->
+                <div id="predVideoAnotado" class="d-none"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+                <button type="button" class="btn btn-outline-success d-none" id="predVerVideo"
+                        title="Analiza TODOS los fotogramas y genera una copia con recuadros y etiquetas (tarda unos minutos)">
+                    <i class="bi bi-play-btn"></i> Ver todo el video
+                </button>
                 <button type="button" class="btn btn-outline-primary d-none" id="predDescargar">
                     <i class="bi bi-download"></i> Descargar
                 </button>
@@ -1296,6 +1302,10 @@
             const respuesta = await fetch(urlPred(id), { credentials: "same-origin" });
             if (!respuesta.ok) return;
             const datos = await respuesta.json();
+            predAbiertaId = id;
+
+            // Ajuste 3: "Ver todo el video" solo para videos
+            document.getElementById("predVerVideo").classList.toggle("d-none", !datos.es_video);
 
             document.getElementById("predArchivo").textContent = datos.archivo || "—";
             const notaVideo = document.getElementById("predNotaVideo");
@@ -1354,6 +1364,94 @@
 
             bootstrap.Modal.getOrCreateInstance(document.getElementById("modalPrediccion")).show();
         }
+
+        // --- Ajuste 3 (pieza 2): video anotado bajo demanda ---------------
+        // El botón aparece solo en videos; el trabajador analiza TODOS los
+        // fotogramas y dibuja sus recuadros; la copia se reproduce, se
+        // descarga con el new_filename y AL CERRAR el modal se elimina.
+        const baseVA = "{% url 'core:ver-video-anotado' trap_project.pk station.pk 0 %}".replace("/0/video-anotado/ver/", "/__ID__/video-anotado/__ACCION__/");
+        const urlVA = (id, accion) => baseVA.replace("__ID__", id).replace("__ACCION__", accion);
+        let vaSondeo = null;
+        let vaIdActual = null;
+        let predAbiertaId = null;
+
+        async function verVideoAnotado(id) {
+            const zona = document.getElementById("predVideoAnotado");
+            document.getElementById("predContenedorImagen").classList.add("d-none");
+            document.getElementById("predNotaVideo").classList.add("d-none");
+            document.getElementById("predLista").classList.add("d-none");
+            document.getElementById("predVerVideo").classList.add("d-none");
+            zona.classList.remove("d-none");
+            zona.innerHTML =
+                "<div class='text-center py-4'>" +
+                "<div class='spinner-border text-primary mb-2'></div>" +
+                "<div class='fw-bold'>Generando video anotado…</div>" +
+                "<div class='small text-soft mt-2'>El trabajador está analizando " +
+                "<b>todos los fotogramas</b> y dibujando sus recuadros y etiquetas." +
+                "<br>Puede tardar unos minutos (el original no se toca).</div></div>";
+            vaIdActual = id;
+            const csrf = document.querySelector("meta[name='csrf-token']").content;
+            try {
+                await fetch(urlVA(id, "solicitar"), {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "X-CSRFToken": csrf },
+                });
+            } catch (error) { /* el sondeo informará */ }
+
+            vaSondeo = setInterval(async function () {
+                try {
+                    const respuesta = await fetch(urlVA(id, "estado"), { credentials: "same-origin" });
+                    const estado = await respuesta.json();
+                    if (estado.estado === "listo") {
+                        clearInterval(vaSondeo);
+                        vaSondeo = null;
+                        zona.innerHTML =
+                            "<video controls playsinline class='w-100 rounded'" +
+                            " style='max-height: 60vh;' src='" + estado.url + "'></video>" +
+                            "<div class='d-flex justify-content-between align-items-center gap-2 mt-2 flex-wrap'>" +
+                            "<span class='small text-soft'>Copia temporal: al cerrar este modal se elimina " +
+                            "(el registro original queda intacto).</span>" +
+                            "<a class='btn btn-sm btn-outline-primary' href='" + estado.url_descarga + "'>" +
+                            "<i class='bi bi-download'></i> Descargar</a></div>";
+                    } else if (estado.estado === "error") {
+                        clearInterval(vaSondeo);
+                        vaSondeo = null;
+                        zona.innerHTML = "<div class='alert alert-danger mb-0'>No se pudo generar: " +
+                            (estado.error || "fallo del trabajador") + "</div>";
+                    } else if (estado.estado === "ninguno") {
+                        clearInterval(vaSondeo);
+                        vaSondeo = null;
+                        zona.innerHTML = "<div class='alert alert-warning mb-0'>El trabajo desapareció. " +
+                            "Cierra y vuelve a intentarlo.</div>";
+                    }
+                } catch (error) { /* sigue sondeando */ }
+            }, 3000);
+        }
+
+        document.getElementById("predVerVideo")?.addEventListener("click", function () {
+            if (predAbiertaId !== null) verVideoAnotado(predAbiertaId);
+        });
+
+        // Al cerrar el modal de predicción: sondeo fuera y copia eliminada.
+        // NOTA: se usa "hide.bs.modal" (inicio del cierre) porque en esta
+        // página el "hidden.bs.modal" final NO llega a dispararse (el
+        // transitionend del diálogo se pierde — rareza latente de CSS,
+        // éramos los primeros en depender de ese evento).
+        document.getElementById("modalPrediccion").addEventListener("hide.bs.modal", function () {
+            if (vaSondeo) { clearInterval(vaSondeo); vaSondeo = null; }
+            const zona = document.getElementById("predVideoAnotado");
+            if (vaIdActual !== null && zona.innerHTML !== "") {
+                fetch(urlVA(vaIdActual, "descartar"), {
+                    method: "POST", credentials: "same-origin",
+                    headers: { "X-CSRFToken": document.querySelector("meta[name='csrf-token']").content },
+                }).catch(function () {});
+            }
+            vaIdActual = null;
+            zona.innerHTML = "";
+            zona.classList.add("d-none");
+            document.getElementById("predContenedorImagen").classList.remove("d-none");
+            document.getElementById("predLista").classList.remove("d-none");
+        });
 
         // --- Lupa (Pieza C): puerto del zoom-lens de projectCWL, con
         // eventos delegados en document para sobrevivir a los swaps.

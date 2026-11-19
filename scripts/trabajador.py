@@ -281,6 +281,140 @@ def procesar_video(ruta_video, modo, tempdir):
     return [clip]
 
 
+# --- Ajuste 3 (pieza 2): video anotado bajo demanda ----------------------------
+# Modo de VISUALIZACIÓN aparte (acta: no se toca ni combina la detección
+# muestreada): el usuario pide ver su video etiquetado y el trabajador
+# analiza TODOS los fotogramas dibujando recuadros y etiquetas.
+
+
+def _clasificador_denso():
+    """ clasificar(frame_bgr) -> [(etiqueta, conf, x1, y1, x2, y2), ...]
+
+    Corre la cascada sobre el fotograma (umbrales de video) y devuelve
+    las cajas del resultado FINAL en píxeles, listas para dibujar.
+    """
+    def clasificar(frame):
+        predicciones = cascada(
+            frame, umbral_persona=UMBRAL_PERSONA_VIDEO,
+            umbral_especies=UMBRAL_ESPECIES_VIDEO,
+        )
+        if not predicciones:
+            return []
+        alto, ancho = frame.shape[:2]
+        cajas = []
+        for caja in predicciones[-1]["bboxes"]:
+            x, y, w, h = caja["x"], caja["y"], caja["w"], caja["h"]
+            cajas.append((
+                caja.get("label", ""), float(caja.get("conf", 0)),
+                int(x * ancho), int(y * alto),
+                int((x + w) * ancho), int((y + h) * alto),
+            ))
+        return cajas
+    return clasificar
+
+
+def renderizar_video_anotado(ruta_video, ruta_salida, clasificar):
+    """Re-renderiza el video: CADA fotograma se analiza y se dibujan sus
+    cajas (etiqueta + confianza). Devuelve (fotogramas, segundos) o None.
+
+    La salida se escribe primero con mp4v y se transcodifica a H.264 con
+    ffmpeg (reproducible en navegador, como la conversión de subida).
+    Sin audio (nota del acta: las cámaras trampa no aportan audio útil).
+    """
+    import cv2
+    import subprocess as sp
+
+    captura = cv2.VideoCapture(ruta_video)
+    if not captura.isOpened():
+        return None
+    fps = captura.get(cv2.CAP_PROP_FPS) or 25.0
+    ancho = int(captura.get(cv2.CAP_PROP_FRAME_WIDTH)) or 640
+    alto = int(captura.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 480
+
+    temporal = ruta_salida + ".mp4v.mp4"
+    escritor = cv2.VideoWriter(
+        temporal, cv2.VideoWriter_fourcc(*"mp4v"), fps, (ancho, alto)
+    )
+    if not escritor.isOpened():
+        captura.release()
+        return None
+
+    n = 0
+    try:
+        while True:
+            ok, frame = captura.read()
+            if not ok:
+                break
+            for etiqueta, conf, x1, y1, x2, y2 in clasificar(frame):
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 255), 2)
+                texto = f"{etiqueta} {conf:.0%}"
+                base_y = max(14, y1 - 6)
+                cv2.putText(frame, texto, (x1, base_y),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 3)
+                cv2.putText(frame, texto, (x1, base_y),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 1)
+            escritor.write(frame)
+            n += 1
+    finally:
+        captura.release()
+        escritor.release()
+
+    if n == 0:
+        if os.path.exists(temporal):
+            os.remove(temporal)
+        return None
+
+    transcodificado = sp.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-i", temporal,
+         "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+         "-movflags", "+faststart", ruta_salida],
+        capture_output=True, timeout=3600,
+    )
+    if os.path.exists(temporal):
+        os.remove(temporal)
+    if transcodificado.returncode != 0:
+        return None
+    return n, n / max(fps, 1.0)
+
+
+def procesar_video_anotado(base, token, datos):
+    """Trabajo tipo video_anotado: descarga el ORIGINAL, lo re-renderiza
+    denso y deja la copia en la ruta que el servidor indicó."""
+    trabajo = datos["trabajo"]
+    registro = datos["registros"][0]
+    destino = trabajo["destino"]
+    print(f"[trabajo {trabajo['id']}] video anotado del registro {registro['id']}")
+
+    ruta_temp = None
+    try:
+        contenido = descargar(base + registro["url"])
+        descriptor, ruta_temp = tempfile.mkstemp(suffix=".mp4")
+        with os.fdopen(descriptor, "wb") as archivo:
+            archivo.write(contenido)
+
+        os.makedirs(os.path.dirname(destino), exist_ok=True)
+        resultado = renderizar_video_anotado(ruta_temp, destino, _clasificador_denso())
+        if resultado is None:
+            raise RuntimeError("no se pudo renderizar el video (¿codec?)")
+        fotogramas, segundos = resultado
+        post_json(f"{base}/api/trabajador/video-anotado/", token, {
+            "job_id": trabajo["id"], "ok": True, "ruta": destino,
+            "fotogramas": fotogramas, "segundos": round(segundos, 1),
+        })
+        print(f"  copia anotada lista: {fotogramas} fotogramas ({segundos:.0f}s)")
+    except Exception as error:
+        try:
+            post_json(f"{base}/api/trabajador/video-anotado/", token, {
+                "job_id": trabajo["id"], "ok": False, "error": str(error)[:300],
+            })
+        except Exception:
+            pass
+        print(f"  FALLÓ: {error}")
+    finally:
+        if ruta_temp and os.path.exists(ruta_temp):
+            os.remove(ruta_temp)
+
+
 # --- Cliente de la cola (mismo contrato que el mock) --------------------------
 
 def post_json(url, token, cuerpo):
@@ -399,7 +533,10 @@ def main():
                 time.sleep(args.intervalo)
                 continue
 
-            procesar_trabajo(args.url, args.token, datos, args.pausa)
+            if datos["trabajo"].get("tipo") == "video_anotado":
+                procesar_video_anotado(args.url, args.token, datos)
+            else:
+                procesar_trabajo(args.url, args.token, datos, args.pausa)
             if args.una_vez:
                 return
     except KeyboardInterrupt:

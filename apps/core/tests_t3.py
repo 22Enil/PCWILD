@@ -881,3 +881,227 @@ class SubidaPorArchivoTests(BaseConMiembro):
                 url_ajena, {"archivo": imagen_png("robo.jpg")}
             )
         self.assertEqual(response.status_code, 404)
+
+
+# --- Ajuste 3 (pieza 2): video anotado bajo demanda ---------------------------
+
+from zoneinfo import ZoneInfo  # noqa: E402
+
+from django.core.files.base import ContentFile  # noqa: E402
+
+from .models import Label, crear_catalogo_inicial  # noqa: E402
+
+
+class VideoAnotadoTests(BaseConMiembro):
+    """Flujo completo del video anotado: solicitar → trabajar → listo →
+    ver/descargar → descartar. La detección científica no se toca."""
+
+    def setUp(self):
+        super().setUp()
+        from datetime import datetime as _dt
+        self._dt = _dt
+        self.trap = TrapProject.objects.create(
+            project=self.tenant, created_by=self.usuario,
+            name="VideoAnotado", project_type="monitoreo", use_ai=True,
+        )
+        crear_catalogo_inicial(self.trap)
+        grupo = self.trap.label_groups.first()
+        self.persona = Label.objects.get(group=grupo, common_name="Persona")
+        self.station = Station.objects.create(
+            project=self.trap, name="BC_8_T1", latitude=-9.18, longitude=-75.01
+        )
+        self.media_temp = tempfile.mkdtemp()
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            deteccion = Detection.objects.create(
+                station=self.station, original_filename="clip.avi",
+            )
+            deteccion.image.save("clip.mp4", ContentFile(b"mp4-de-prueba"))
+            deteccion.captured_at = _dt(
+                2026, 4, 22, 12, 38, 44, tzinfo=ZoneInfo("America/Mexico_City")
+            )
+            deteccion.label = self.persona
+            deteccion.is_validated = True
+            deteccion.save()
+        self.detection = deteccion
+        self.kwargs = {"pk": self.trap.pk, "station_pk": self.station.pk,
+                       "detection_id": deteccion.pk}
+
+    def url(self, nombre):
+        return reverse("core:" + nombre, kwargs=self.kwargs)
+
+    def test_solicitar_video_crea_trabajo(self):
+        from unittest.mock import patch as _patch
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            with _patch("apps.core.views._hay_trabajador_vivo", return_value=False),                  _patch("apps.core.views._arrancar_trabajador") as arranca:
+                response = self.client.post(self.url("solicitar-video-anotado"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["estado"], "generando")
+        trabajo = DetectionJob.objects.get(station=self.station, tipo="video_anotado")
+        self.assertEqual(trabajo.estado, "pendiente")
+        self.assertEqual(trabajo.detections.count(), 1)
+        # detonante consultado (arranca solo si no hay trabajador vivo)
+        arranca.assert_called_once()
+
+    def test_solicitar_de_nuevo_no_duplica_el_trabajo(self):
+        from unittest.mock import patch as _patch
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            with _patch("apps.core.views._arrancar_trabajador"):
+                self.client.post(self.url("solicitar-video-anotado"))
+                self.client.post(self.url("solicitar-video-anotado"))
+        self.assertEqual(
+            DetectionJob.objects.filter(
+                station=self.station, tipo="video_anotado"
+            ).count(), 1
+        )
+
+    def test_solicitar_foto_rechazada(self):
+        foto = Detection.objects.create(
+            station=self.station, original_filename="foto.jpg"
+        )
+        foto.image.save("foto.jpg", ContentFile(b"jpg"))
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            response = self.client.post(
+                reverse("core:solicitar-video-anotado",
+                        kwargs={**self.kwargs, "detection_id": foto.pk})
+            )
+        self.assertEqual(response.status_code, 400)
+
+    def _trabajo_listo(self):
+        """Simula al trabajador sobre un trabajo YA solicitado."""
+        from unittest.mock import patch as _patch
+        with _patch("apps.core.views._hay_trabajador_vivo", return_value=False),              _patch("apps.core.views._arrancar_trabajador"):
+            self.client.post(self.url("solicitar-video-anotado"))
+        with override_settings(WORKER_TOKEN="token-va"):
+            claim = self.client.post(
+                reverse("core:api-trabajador-siguiente"),
+                headers={"Authorization": "Token token-va"},
+            ).json()
+            trabajo = claim["trabajo"]
+            self.assertEqual(trabajo["tipo"], "video_anotado")
+            self.assertIn("videos_anotados", trabajo["destino"])
+            self.assertEqual(len(claim["registros"]), 1)
+            # el worker escribe la copia y reporta
+            with open(trabajo["destino"], "wb") as copia:
+                copia.write(b"video-renderizado")
+            entrega = self.client.post(
+                reverse("core:api-trabajador-video-anotado"),
+                data=json.dumps(
+                    {"job_id": trabajo["id"], "ok": True, "ruta": trabajo["destino"]}
+                ),
+                content_type="application/json",
+                headers={"Authorization": "Token token-va"},
+            )
+        self.assertEqual(entrega.status_code, 200)
+        return trabajo
+
+    def test_ciclo_completo_listo_ver_descargar_descartar(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            self._trabajo_listo()
+
+            estado = self.client.get(self.url("estado-video-anotado")).json()
+            self.assertEqual(estado["estado"], "listo")
+            self.assertIn("/ver/", estado["url"])
+            self.assertIn("/descargar/", estado["url_descarga"])
+
+            ver = self.client.get(estado["url"])
+            self.assertEqual(ver.status_code, 200)
+            self.assertEqual(ver.content, b"video-renderizado")
+
+            descarga = self.client.get(estado["url_descarga"])
+            disposicion = descarga["Content-Disposition"]
+            self.assertIn("attachment", disposicion)
+            self.assertIn("BC8T1__20260422__123844__homosapiens.mp4", disposicion)
+
+            # descartar: la copia y el trabajo desaparecen
+            ruta_copia = os.path.join(
+                self.media_temp, "videos_anotados", f"det_{self.detection.pk}.mp4"
+            )
+            self.assertTrue(os.path.exists(ruta_copia))
+            self.client.post(self.url("descartar-video-anotado"))
+            self.assertFalse(os.path.exists(ruta_copia))
+            self.assertFalse(
+                DetectionJob.objects.filter(
+                    station=self.station, tipo="video_anotado"
+                ).exists()
+            )
+            self.assertEqual(
+                self.client.get(self.url("estado-video-anotado")).json()["estado"],
+                "ninguno",
+            )
+
+    def test_entrega_con_ruta_equivocada_rechazada(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            trabajo = self.station.detection_jobs.create(tipo="video_anotado", total=1)
+            trabajo.detections.add(self.detection)
+            with override_settings(WORKER_TOKEN="token-va"):
+                response = self.client.post(
+                    reverse("core:api-trabajador-video-anotado"),
+                    data=json.dumps(
+                        {"job_id": trabajo.pk, "ok": True, "ruta": "C:/otra/cosa.mp4"}
+                    ),
+                    content_type="application/json",
+                    headers={"Authorization": "Token token-va"},
+                )
+            self.assertEqual(response.status_code, 400)
+            trabajo.refresh_from_db()
+            self.assertEqual(trabajo.estado, "error")
+
+    def test_la_tira_no_cuenta_los_trabajos_de_video(self):
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            self.station.detection_jobs.create(
+                tipo="video_anotado", estado="procesando", total=1
+            )
+            url_detalle = reverse(
+                "core:station-detail",
+                kwargs={"pk": self.trap.pk, "station_pk": self.station.pk},
+            )
+            response = self.client.get(url_detalle)
+        self.assertNotContains(response, "IA: trabajando")
+        self.assertNotContains(response, "en cola")
+        # Ajuste 3: el botón del video anotado vive en el modal de predicción
+        self.assertContains(response, 'id="predVerVideo"')
+        self.assertContains(response, "Ver todo el video")
+
+
+HAY_CV2 = True
+try:
+    import cv2  # noqa: F401
+except ImportError:
+    HAY_CV2 = False
+
+
+class RenderVideoAnotadoTests(unittest.TestCase):
+    """El renderizador denso del trabajador con un clasificador falso
+    (la cascada real vive en el env Yolov; aquí probamos el dibujo y la
+    transcodificación H.264)."""
+
+    @unittest.skipUnless(HAY_FFMPEG and HAY_CV2, "requiere ffmpeg y cv2")
+    def test_renderiza_cada_fotograma_con_su_caja(self):
+        import importlib.util as _ilu
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        especificacion = _ilu.spec_from_file_location(
+            "trabajador_render", os.path.join(base, "scripts", "trabajador.py")
+        )
+        trabajador = _ilu.module_from_spec(especificacion)
+        especificacion.loader.exec_module(trabajador)
+
+        ruta_av = generar_avi(duracion=1)
+        salida = os.path.join(tempfile.mkdtemp(), "anotado.mp4")
+
+        llamadas = []
+
+        def clasificar_falso(frame):
+            llamadas.append(1)
+            alto, ancho = frame.shape[:2]
+            return [("persona", 0.9, 10, 10, ancho // 2, alto // 2)]
+
+        resultado = trabajador.renderizar_video_anotado(
+            ruta_av, salida, clasificar_falso
+        )
+        self.assertIsNotNone(resultado)
+        fotogramas, _ = resultado
+        self.assertGreater(fotogramas, 5)
+        self.assertEqual(len(llamadas), fotogramas)  # TODOS los fotogramas
+        self.assertTrue(os.path.exists(salida))
+        self.assertGreater(os.path.getsize(salida), 0)
+        os.remove(salida)

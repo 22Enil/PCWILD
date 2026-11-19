@@ -507,13 +507,17 @@ def _contexto_cola(station):
     con fallos o errores, o si un trabajo en proceso lleva más de
     10 minutos estancado (un video largo legítimo no debe parecer muerto).
     """
-    trabajos = list(station.detection_jobs.order_by("-created_at")[:50])
+    trabajos = list(
+        station.detection_jobs.exclude(tipo="video_anotado").order_by("-created_at")[:50]
+    )
     en_proceso = [t for t in trabajos if t.estado == "procesando"]
-    # Ajuste 3: los trabajos nacen por archivo — puede haber cientos
+    # Ajuste 3: los trabajos ahora nacen por archivo — puede haber cientos
     # activos. El conteo mira TODOS los activos; los últimos 50 listados
-    # solo alimentan fallos/errores del panel.
+    # solo alimentan fallos/errores del panel. Los de video anotado no
+    # cuentan aquí: son visualización bajo demanda, no detección.
     ids_activos = list(
         station.detection_jobs.filter(estado__in=("pendiente", "procesando"))
+        .exclude(tipo="video_anotado")
         .values_list("pk", flat=True)
     )
 
@@ -528,6 +532,7 @@ def _contexto_cola(station):
         # hechos de jobs zombis no inflan la cuenta)
         ids_proceso = list(
             station.detection_jobs.filter(estado="procesando")
+            .exclude(tipo="video_anotado")
             .values_list("pk", flat=True)
         )
         lote_en_proceso = (
@@ -1338,29 +1343,42 @@ def trabajador_siguiente_trabajo(request):
         trabajo.save()
 
     recuperados = 0
-    for deteccion in trabajo.detections.select_related("metadata"):
-        if not deteccion.image:
-            continue
-        metadata = deteccion.meta
-        if metadata is None or metadata.estado == "pendiente":
-            metadata = reintentar_metadatos(deteccion)
-            if metadata is not None and metadata.estado == "extraido":
-                recuperados += 1
+    # El reintento de EXIF solo aplica a detección; el video anotado
+    # trabaja sobre un registro ya procesado.
+    if trabajo.tipo == "deteccion":
+        for deteccion in trabajo.detections.select_related("metadata"):
+            if not deteccion.image:
+                continue
+            metadata = deteccion.meta
+            if metadata is None or metadata.estado == "pendiente":
+                metadata = reintentar_metadatos(deteccion)
+                if metadata is not None and metadata.estado == "extraido":
+                    recuperados += 1
 
-    registros = [
-        {"id": d.pk, "url": d.image.url if d.image else None}
-        for d in trabajo.detections.filter(
-            predictions__isnull=True, eliminado_en__isnull=True
-        )  # liberados jamás vuelven a la cola (Ajuste 2)
-        .exclude(intentos_ia__gte=TOPE_INTENTOS_IA)  # "IA no pudo": agotado
-        .order_by("id")
-    ]
+    if trabajo.tipo == "video_anotado":
+        # Ajuste 3: render denso de UN video — la copia se escribe directo
+        # en el servidor (misma máquina, Etapa 1) en la ruta "destino".
+        deteccion = trabajo.detections.first()
+        registros = [{"id": deteccion.pk, "url": deteccion.image.url}] if deteccion else []
+        destino = _ruta_video_anotado(deteccion) if deteccion else ""
+    else:
+        registros = [
+            {"id": d.pk, "url": d.image.url if d.image else None}
+            for d in trabajo.detections.filter(
+                predictions__isnull=True, eliminado_en__isnull=True
+            )  # liberados jamás vuelven a la cola (Ajuste 2)
+            .exclude(intentos_ia__gte=TOPE_INTENTOS_IA)  # "IA no pudo": agotado
+            .order_by("id")
+        ]
+        destino = ""
     return JsonResponse(
         {
             "trabajo": {
                 "id": trabajo.pk,
                 "estacion": trabajo.station.name,
                 "intentos": trabajo.intentos,
+                "tipo": trabajo.tipo,
+                "destino": destino,
                 "video_muestreo": trabajo.station.project.video_muestreo,
             },
             "exif_recuperados": recuperados,
@@ -1924,6 +1942,7 @@ def prediccion_json(request, pk, station_pk, detection_id):
     return JsonResponse(
         {
             "archivo": detection.original_filename,
+            "es_video": detection.es_video,  # Ajuste 3: muestra "Ver todo el video"
             "sugerencia": (lambda s: {"label": s.label, "confianza": s.confidence})(
                 detection.sugerencia_ia
             ),
@@ -1975,6 +1994,189 @@ def prediccion_guardar(request, pk, station_pk, detection_id):
         _storage.delete(ruta_guardada)
     _storage.save(ruta_guardada, ContentFile(contenido))
     return JsonResponse({"guardada": True, "url": _storage.url(ruta_guardada)})
+
+
+# --- Ajuste 3 (pieza 2): video anotado bajo demanda -------------------------
+# Flujo acordado con Enil: el modal de predicción ofrece "Ver todo el
+# video" → nace un trabajo especial en la cola (el trabajador analiza
+# TODOS los fotogramas y dibuja recuadros+etiquetas) → la copia se
+# reproduce y se puede descargar (con el new_filename convencional) →
+# al cerrar el modal SE BORRA la copia; el original jamás se toca y la
+# detección científica muestreada no se combina con este modo aparte.
+
+
+def _ruta_video_anotado(detection):
+    """Copia temporal del video anotado (media/videos_anotados/det_<pk>.mp4)."""
+    return os.path.join(settings.MEDIA_ROOT, "videos_anotados", f"det_{detection.pk}.mp4")
+
+
+def _nombre_descarga_video(detection):
+    """Nombre de descarga con la convención new_filename (acta CSV)."""
+    fecha_real = detection.fecha_efectiva
+    etiqueta = detection.label
+    if fecha_real is None or etiqueta is None:
+        return f"video_anotado_{detection.pk}.mp4"
+    local = timezone.localtime(fecha_real)
+    sello = local.strftime("%Y%m%d") + "__" + local.strftime("%H%M%S")
+    estacion_limpia = detection.station.name.replace("_", "").replace(" ", "")
+    return f"{estacion_limpia}__{sello}__{_especie_para_archivo(etiqueta)}.mp4"
+
+
+def _trabajo_video_anotado(detection):
+    """El último trabajo de video anotado de este registro (o None)."""
+    return (
+        DetectionJob.objects.filter(tipo="video_anotado", detections=detection)
+        .order_by("-pk")
+        .first()
+    )
+
+
+def _video_anotado_o_404(request, pk, station_pk, detection_id):
+    station = _estacion_con_acceso(request, pk, station_pk)
+    detection = get_object_or_404(
+        Detection, pk=detection_id, station=station, eliminado_en__isnull=True
+    )
+    return station, detection
+
+
+@project_member_required()
+@require_POST
+def video_anotado_solicitar(request, pk, station_pk, detection_id):
+    """Encola el análisis denso del video (o reusa la copia vigente)."""
+    from django.http import JsonResponse  # noqa: E402
+
+    _, detection = _video_anotado_o_404(request, pk, station_pk, detection_id)
+    if not (detection.image and detection.es_video):
+        return JsonResponse(
+            {"estado": "error", "error": "Solo los videos pueden anotarse."}, status=400
+        )
+
+    ruta = _ruta_video_anotado(detection)
+    trabajo = _trabajo_video_anotado(detection)
+    if trabajo and trabajo.estado in ("pendiente", "procesando"):
+        estado = "generando"
+    elif trabajo and trabajo.estado == "hecho" and os.path.exists(ruta):
+        estado = "listo"  # copia vigente sin descartar: se reusa
+    else:
+        if trabajo:
+            trabajo.delete()  # job viejo (error o copia ya borrada): reemplazo
+        os.makedirs(os.path.dirname(ruta), exist_ok=True)
+        trabajo = detection.station.detection_jobs.create(
+            tipo="video_anotado", total=1
+        )
+        trabajo.detections.add(detection)
+        estado = "generando"
+        # Detonante (mismo principio que Reintentar): sin trabajador
+        # vivo, el clic arranca uno local que muere con la cola vacía.
+        if not _hay_trabajador_vivo():
+            _arrancar_trabajador()
+    return JsonResponse({"estado": estado})
+
+
+@project_member_required()
+def video_anotado_estado(request, pk, station_pk, detection_id):
+    """Sondeo del frontend: generando | listo | error | ninguno."""
+    from django.http import JsonResponse  # noqa: E402
+
+    _, detection = _video_anotado_o_404(request, pk, station_pk, detection_id)
+    ruta = _ruta_video_anotado(detection)
+    trabajo = _trabajo_video_anotado(detection)
+    if trabajo and trabajo.estado == "hecho" and os.path.exists(ruta):
+        return JsonResponse({
+            "estado": "listo",
+            "url": reverse(
+                "core:ver-video-anotado",
+                kwargs={"pk": pk, "station_pk": station_pk, "detection_id": detection.pk},
+            ),
+            "url_descarga": reverse(
+                "core:descargar-video-anotado",
+                kwargs={"pk": pk, "station_pk": station_pk, "detection_id": detection.pk},
+            ),
+        })
+    if trabajo and trabajo.estado in ("pendiente", "procesando"):
+        return JsonResponse({"estado": "generando"})
+    if trabajo and trabajo.estado == "error":
+        return JsonResponse({"estado": "error", "error": trabajo.error})
+    return JsonResponse({"estado": "ninguno"})
+
+
+@project_member_required()
+def video_anotado_archivo(request, pk, station_pk, detection_id, descargar=False):
+    """Sirve la copia anotada: en línea (reproductor) o como descarga
+    con el new_filename convencional (el nombre del servidor no cambia).
+
+    Nota: se lee a bytes y se responde con HttpResponse — la copia es
+    temporal y de un usuario a la vez; el streaming fino es asunto de
+    la Etapa 2 (y evita handles abiertos bajo Windows).
+    """
+    _, detection = _video_anotado_o_404(request, pk, station_pk, detection_id)
+    ruta = _ruta_video_anotado(detection)
+    trabajo = _trabajo_video_anotado(detection)
+    if not (trabajo and trabajo.estado == "hecho" and os.path.exists(ruta)):
+        return HttpResponse("El video anotado no está disponible", status=404)
+    with open(ruta, "rb") as copia:
+        contenido = copia.read()
+    respuesta = HttpResponse(contenido, content_type="video/mp4")
+    if descargar:
+        respuesta["Content-Disposition"] = (
+            'attachment; filename="' + _nombre_descarga_video(detection) + '"'
+        )
+    return respuesta
+
+
+@project_member_required()
+@require_POST
+def video_anotado_descartar(request, pk, station_pk, detection_id):
+    """Al cerrar el modal: la copia se elimina y el trabajo con ella
+    (el original jamás se tocó)."""
+    from django.http import JsonResponse  # noqa: E402
+
+    _, detection = _video_anotado_o_404(request, pk, station_pk, detection_id)
+    ruta = _ruta_video_anotado(detection)
+    if os.path.exists(ruta):
+        os.remove(ruta)
+    trabajo = _trabajo_video_anotado(detection)
+    if trabajo:
+        trabajo.delete()
+    return JsonResponse({"descartado": True})
+
+
+@csrf_exempt
+@require_POST
+def trabajador_video_anotado(request):
+    """Entrega del trabajador: la copia renderizada ya está en el disco
+    (misma máquina, Etapa 1) — se valida que sea la ruta esperada y se
+    cierra el trabajo. Etapa 2: el trabajador subirá el archivo."""
+    if not _trabajador_autorizado(request):
+        return JsonResponse({"detalle": "token de trabajador inválido"}, status=403)
+
+    cuerpo = json.loads(request.body or b"{}")
+    trabajo = DetectionJob.objects.filter(
+        pk=cuerpo.get("job_id"), tipo="video_anotado"
+    ).first()
+    if trabajo is None:
+        return JsonResponse({"detalle": "trabajo no encontrado"}, status=404)
+
+    if not cuerpo.get("ok"):
+        trabajo.estado = "error"
+        trabajo.error = (cuerpo.get("error") or "fallo del trabajador")[:500]
+        trabajo.save()
+        return JsonResponse({"ok": False})
+
+    deteccion = trabajo.detections.first()
+    esperada = _ruta_video_anotado(deteccion) if deteccion else ""
+    recibida = cuerpo.get("ruta", "")
+    if not esperada or recibida != esperada or not os.path.exists(recibida):
+        trabajo.estado = "error"
+        trabajo.error = "la copia no llegó al servidor"
+        trabajo.save()
+        return JsonResponse({"detalle": "ruta inesperada"}, status=400)
+
+    trabajo.estado = "hecho"
+    trabajo.error = ""
+    trabajo.finished_at = timezone.now()
+    trabajo.save()
+    return JsonResponse({"ok": True})
 
 
 @csrf_exempt
@@ -2097,8 +2299,9 @@ def cola_reintentar(request, pk, station_pk):
     cola; solo se re-analizan registros sin predicción (los hechos se
     saltan solos al reclamar el trabajo)."""
     station = _estacion_con_acceso(request, pk, station_pk)
-    (station.detection_jobs.filter(estado__in=["error", "procesando"])
-     | station.detection_jobs.exclude(fallos=[])).update(
+    detecciones = station.detection_jobs.exclude(tipo="video_anotado")
+    (detecciones.filter(estado__in=["error", "procesando"])
+     | detecciones.exclude(fallos=[])).update(
         estado="pendiente", error="", fallos=[], started_at=None, finished_at=None
     )
     # Detonante (Enil): sin trabajador vivo, el clic lo arranca — un solo
