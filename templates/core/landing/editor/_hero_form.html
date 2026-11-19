@@ -1,0 +1,54 @@
+{% comment %}
+F2.6 pieza 1: formulario del hero dentro del modal del editor.
+El POST apunta al #hero de la PÁGINA (re-render del bloque); si la
+validación falla, el servidor responde con HX-Retarget para devolver
+el formulario (con errores) al cuerpo del modal.
+{% endcomment %}
+<form hx-post="{% url 'core:landing-hero-editar' %}"
+      hx-target="#hero" hx-swap="outerHTML"
+      enctype="multipart/form-data" class="pt-2">
+    {% csrf_token %}
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_hero_title">Título principal</label>
+        {{ formulario.hero_title }}
+        {% for error in formulario.hero_title.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_hero_subtitle">Subtítulo</label>
+        {{ formulario.hero_subtitle }}
+        {% for error in formulario.hero_subtitle.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <div class="row g-2">
+        <div class="col-md-6 mb-3">
+            <label class="form-label small fw-bold" for="id_hero_button_text">Texto del botón</label>
+            {{ formulario.hero_button_text }}
+        </div>
+        <div class="col-md-6 mb-3">
+            <label class="form-label small fw-bold" for="id_hero_button_url">A dónde lleva el botón (URL)</label>
+            {{ formulario.hero_button_url }}
+        </div>
+    </div>
+
+    <div class="mb-2">
+        <label class="form-label small fw-bold" for="id_hero_image">Imagen de fondo</label>
+        {{ formulario.hero_image }}
+        <div class="form-text">JPG/PNG/WebP hasta 5 MB. Déjalo vacío para conservar la actual.</div>
+        {% for error in formulario.hero_image.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mt-3">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check-lg"></i> Guardar
+        </button>
+    </div>
+</form>

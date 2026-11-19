@@ -8,6 +8,11 @@ app_name = "core"
 urlpatterns = [
     path("", HomeView.as_view(), name="home"),
     path("theme.css", views.project_css, name="project-css"),
+    path(
+        "landing/editor/hero/",
+        views.landing_hero_editar,
+        name="landing-hero-editar",
+    ),
     path("proyectos/", views.TrapProjectListView.as_view(), name="project-list"),
     path(
         "proyectos/crear/<int:step>/",

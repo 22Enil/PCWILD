@@ -41,6 +41,7 @@ from .mixins import (
 from .models import (
     GlobalLabel,
     Label,
+    LandingPage,
     Station,
     TrapProject,
     TrapProjectAccess,
@@ -74,7 +75,66 @@ class HomeView(ProjectContextMixin, TemplateView):
 
         context["landing"] = landing
         context["sections"] = sections
+        # F2.6: los botones de edición solo existen para quien puede editar
+        context["puede_editar"] = _puede_editar_landing(self.request)
         return context
+
+
+def _puede_editar_landing(request):
+    """F2.6: editan la landing owner y manager del inquilino (acuerdo con
+    Enil 2026-11-19). El candado real es el decorador de la vista; esta
+    bandera solo decide si los botones se dibujan."""
+    from .mixins import _get_membership
+
+    if not request.user.is_authenticated:
+        return False
+    membresia = _get_membership(request)
+    return membresia is not None and membresia.role in ("owner", "manager")
+
+
+def _landing_actual(request):
+    """La LandingPage del inquilino, creándola si es la primera edición."""
+    return LandingPage.objects.get_or_create(project=request.project)[0]
+
+
+@project_member_required(roles=("owner", "manager"))
+def landing_hero_editar(request):
+    """F2.6 pieza 1: edición del hero. GET abre el formulario en el modal
+    del editor; POST valida (incluida la imagen, de verdad) y devuelve el
+    hero re-renderizado — el modal se cierra solo con el evento."""
+    from .forms import LandingHeroForm
+
+    landing = _landing_actual(request)
+    if request.method == "POST":
+        formulario = LandingHeroForm(request.POST, request.FILES, instance=landing)
+        if formulario.is_valid():
+            formulario.save()
+            respuesta = render(
+                request,
+                "core/landing/_hero.html",
+                {"landing": landing, "puede_editar": True,
+                 "project": getattr(request, "project", None)},
+            )
+            respuesta["HX-Trigger"] = "landing:editada"
+            return respuesta
+        # Inválido: el formulario (con errores) regresa al cuerpo del
+        # modal — el POST apuntaba al #hero de la página
+        respuesta = render(
+            request,
+            "core/landing/editor/_hero_form.html",
+            {"formulario": formulario, "project": getattr(request, "project", None)},
+        )
+        respuesta["HX-Retarget"] = "#modalEditorCuerpo"
+        respuesta["HX-Reswap"] = "innerHTML"
+        return respuesta
+    else:
+        formulario = LandingHeroForm(instance=landing)
+
+    return render(
+        request,
+        "core/landing/editor/_hero_form.html",
+        {"formulario": formulario, "project": getattr(request, "project", None)},
+    )
 
 
 def project_css(request):

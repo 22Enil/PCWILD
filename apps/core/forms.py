@@ -447,3 +447,43 @@ class FuenteCorteForm(forms.Form):
         from .models import FUENTES_FECHA
 
         self.fields["fuente"].choices = FUENTES_FECHA
+
+
+# --- F2.6: editor de landing (HTMX + permisos por rol) -----------------------
+
+from .models import LandingPage  # noqa: E402
+
+class LandingHeroForm(forms.ModelForm):
+    """Edición del hero de la landing (pieza 1). Imagen opcional y
+    validada de verdad: peso máximo y verificación Pillow (no basta el
+    content-type, que elige el cliente)."""
+
+    class Meta:
+        model = LandingPage
+        fields = ["hero_title", "hero_subtitle", "hero_button_text",
+                  "hero_button_url", "hero_image"]
+        widgets = {
+            "hero_subtitle": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def clean_hero_image(self):
+        from django.core.files.uploadedfile import UploadedFile
+
+        imagen = self.cleaned_data.get("hero_image")
+        # Sin archivo nuevo (o el existente del registro): nada que validar —
+        # el FieldFile viejo puede ni existir en esta media de pruebas.
+        if not imagen or not isinstance(imagen, UploadedFile):
+            return imagen
+        if imagen.size > MAX_PORTADA_MB * 1024 * 1024:
+            raise forms.ValidationError(
+                f"La imagen no puede superar {MAX_PORTADA_MB} MB."
+            )
+        from PIL import Image as _PIL
+        try:
+            with _PIL.open(imagen) as prueba:
+                prueba.verify()
+        except Exception:
+            raise forms.ValidationError("El archivo no es una imagen válida.")
+        finally:
+            imagen.seek(0)
+        return imagen

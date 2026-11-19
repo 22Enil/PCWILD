@@ -42,4 +42,34 @@
     </div>
 
 </div>
+
+{% if puede_editar %}
+<!-- F2.6: modal del editor de landing (owner/manager). El cuerpo lo llena
+     el botón Editar de cada sección vía HTMX; al guardar, el endpoint
+     devuelve el bloque re-renderizado y este evento cierra el modal. -->
+<div class="modal fade" id="modalEditorLanding" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-pencil-square"></i> Editar landing
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="modalEditorCuerpo">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border spinner-border-sm"></div> Cargando…
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    document.body.addEventListener("landing:editada", function () {
+        bootstrap.Modal.getOrCreateInstance(
+            document.getElementById("modalEditorLanding")
+        ).hide();
+    });
+</script>
+{% endif %}
 {% endblock %}

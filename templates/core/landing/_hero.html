@@ -28,6 +28,20 @@
         z-index: 1;
     "></div>
 
+    {% if puede_editar %}
+    <!-- F2.6: botón de edición — solo para owner/manager (el candado
+         real vive en la vista; esto es solo el pincel) -->
+    <button type="button"
+            class="btn btn-sm btn-light position-absolute d-flex align-items-center gap-1 shadow-sm"
+            style="top: 14px; right: 14px; z-index: 3;"
+            data-bs-toggle="modal" data-bs-target="#modalEditorLanding"
+            hx-get="{% url 'core:landing-hero-editar' %}"
+            hx-target="#modalEditorCuerpo" hx-swap="innerHTML"
+            title="Editar esta sección">
+        <i class="bi bi-pencil-square"></i> Editar
+    </button>
+    {% endif %}
+
     <!-- Contenido centrado sobre el overlay -->
     <div style="position: relative; z-index: 2;">
         <h1 class="display-4 fw-bold">{{ landing.hero_title|default:'"Cada imagen es evidencia"' }}</h1>

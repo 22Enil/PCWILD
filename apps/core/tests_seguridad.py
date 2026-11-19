@@ -283,3 +283,32 @@ class InyeccionesTests(BlindajeBase):
         # el nombre viaja ESCAPADO, jamás como etiqueta viva
         self.assertNotIn(b'<script>alert', respuesta.content)
         self.assertIn(b"&lt;script&gt;", respuesta.content)
+
+
+class EditorLandingAtaquesTests(BlindajeBase):
+    """F2.6: el editor de landing es solo para owner/manager (regla: todo
+    endpoint nuevo llega con sus pruebas de ataque)."""
+
+    def test_atacante_miembro_no_edita_la_landing(self):
+        """El atacante es member (mismo inquilino): 403, sin formulario."""
+        self.client.force_login(self.atacante)
+        url = reverse("core:landing-hero-editar")
+        respuesta = self.client.get(url)
+        self.assertEqual(respuesta.status_code, 403)
+        respuesta = self.client.post(url, {"hero_title": "Hackeado"})
+        self.assertEqual(respuesta.status_code, 403)
+        # y la landing de la víctima no cambió
+        landing = self.tenant.landing
+        self.assertNotEqual(getattr(landing, "hero_title", None), "Hackeado")
+
+    def test_anonimo_no_alcanza_el_editor(self):
+        self.client.logout()
+        respuesta = self.client.get(reverse("core:landing-hero-editar"))
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertIn("/accounts/login/", respuesta["Location"])
+
+    def test_la_landing_publica_no_muestra_editor_a_extraños(self):
+        self.client.force_login(self.atacante)
+        respuesta = self.client.get("/")
+        self.assertNotContains(respuesta, 'id="modalEditorLanding"')
+        self.assertNotContains(respuesta, "landing/editor")
