@@ -1,16 +1,20 @@
 {% comment %}
 F2.6 pieza 1: formulario del hero dentro del modal del editor.
+Diseño rescatado del editor original de Enil (projectCWL, como referencia
+de UX): columna única, form-control uniforme, imagen actual en miniatura.
+Mecánica segura: HTMX + re-render del bloque (nada de innerHTML).
+
 El POST apunta al #hero de la PÁGINA (re-render del bloque); si la
 validación falla, el servidor responde con HX-Retarget para devolver
 el formulario (con errores) al cuerpo del modal.
 {% endcomment %}
 <form hx-post="{% url 'core:landing-hero-editar' %}"
       hx-target="#hero" hx-swap="outerHTML"
-      enctype="multipart/form-data" class="pt-2">
+      enctype="multipart/form-data">
     {% csrf_token %}
 
     <div class="mb-3">
-        <label class="form-label small fw-bold" for="id_hero_title">Título principal</label>
+        <label class="form-label small fw-bold" for="id_hero_title">Título</label>
         {{ formulario.hero_title }}
         {% for error in formulario.hero_title.errors %}
         <div class="text-danger small">{{ error }}</div>
@@ -25,19 +29,25 @@ el formulario (con errores) al cuerpo del modal.
         {% endfor %}
     </div>
 
-    <div class="row g-2">
-        <div class="col-md-6 mb-3">
-            <label class="form-label small fw-bold" for="id_hero_button_text">Texto del botón</label>
-            {{ formulario.hero_button_text }}
-        </div>
-        <div class="col-md-6 mb-3">
-            <label class="form-label small fw-bold" for="id_hero_button_url">A dónde lleva el botón (URL)</label>
-            {{ formulario.hero_button_url }}
-        </div>
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_hero_button_text">Texto del botón</label>
+        {{ formulario.hero_button_text }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_hero_button_url">URL del botón (a dónde lleva)</label>
+        {{ formulario.hero_button_url }}
     </div>
 
     <div class="mb-2">
-        <label class="form-label small fw-bold" for="id_hero_image">Imagen de fondo</label>
+        <label class="form-label small fw-bold">Imagen de fondo actual</label>
+        {% if landing.hero_image %}
+            <img src="{{ landing.hero_image.url }}" alt="Imagen actual del hero"
+                 class="img-fluid rounded d-block mb-2" style="max-height: 180px;">
+        {% else %}
+            <p class="text-soft small mb-2">No hay imagen personalizada (se usa la de fábrica).</p>
+        {% endif %}
+        <label class="form-label small fw-bold" for="id_hero_image">Nueva imagen</label>
         {{ formulario.hero_image }}
         <div class="form-text">JPG/PNG/WebP hasta 5 MB. Déjalo vacío para conservar la actual.</div>
         {% for error in formulario.hero_image.errors %}

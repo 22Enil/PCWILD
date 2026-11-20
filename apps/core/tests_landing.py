@@ -98,7 +98,7 @@ class EditarHeroTests(EditorLandingBase):
         self.client.force_login(self.owner)
         respuesta = self.client.get(self.url)
         self.assertEqual(respuesta.status_code, 200)
-        self.assertContains(respuesta, "Título principal")
+        self.assertContains(respuesta, "Nueva imagen")
 
     def test_post_valido_guarda_y_devuelve_el_hero(self):
         self.client.force_login(self.owner)

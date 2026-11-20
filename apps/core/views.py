@@ -122,7 +122,8 @@ def landing_hero_editar(request):
         respuesta = render(
             request,
             "core/landing/editor/_hero_form.html",
-            {"formulario": formulario, "project": getattr(request, "project", None)},
+            {"formulario": formulario, "landing": landing,
+             "project": getattr(request, "project", None)},
         )
         respuesta["HX-Retarget"] = "#modalEditorCuerpo"
         respuesta["HX-Reswap"] = "innerHTML"
@@ -133,7 +134,8 @@ def landing_hero_editar(request):
     return render(
         request,
         "core/landing/editor/_hero_form.html",
-        {"formulario": formulario, "project": getattr(request, "project", None)},
+        {"formulario": formulario, "landing": landing,
+         "project": getattr(request, "project", None)},
     )
 
 

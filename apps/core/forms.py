@@ -462,8 +462,16 @@ class LandingHeroForm(forms.ModelForm):
         model = LandingPage
         fields = ["hero_title", "hero_subtitle", "hero_button_text",
                   "hero_button_url", "hero_image"]
+        # Columna única con form-control uniforme (diseño del editor
+        # original de Enil, rescatado como referencia de UX)
         widgets = {
-            "hero_subtitle": forms.Textarea(attrs={"rows": 3}),
+            "hero_title": forms.TextInput(attrs={"class": "form-control"}),
+            "hero_subtitle": forms.Textarea(
+                attrs={"class": "form-control", "rows": 4}
+            ),
+            "hero_button_text": forms.TextInput(attrs={"class": "form-control"}),
+            "hero_button_url": forms.TextInput(attrs={"class": "form-control"}),
+            "hero_image": forms.FileInput(attrs={"class": "form-control"}),
         }
 
     def clean_hero_image(self):
