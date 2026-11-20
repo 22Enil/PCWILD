@@ -30,10 +30,12 @@
 
     {% if puede_editar %}
     <!-- F2.6: botón de edición — solo para owner/manager (el candado
-         real vive en la vista; esto es solo el pincel) -->
+         real vive en la vista; esto es solo el pincel). Anclado ABAJO a
+         la derecha: el hero se desliza bajo el header fijo y un ancla
+         arriba pelea con él (lección medida en vivo). -->
     <button type="button"
             class="btn btn-sm btn-light position-absolute d-flex align-items-center gap-1 shadow-sm"
-            style="top: 14px; right: 14px; z-index: 3;"
+            style="bottom: 14px; right: 14px; z-index: 3;"
             data-bs-toggle="modal" data-bs-target="#modalEditorLanding"
             hx-get="{% url 'core:landing-hero-editar' %}"
             hx-target="#modalEditorCuerpo" hx-swap="innerHTML"
