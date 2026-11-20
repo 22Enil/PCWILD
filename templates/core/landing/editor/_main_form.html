@@ -1,0 +1,108 @@
+{% comment %}
+F2.6 pieza 2: contenido principal + carrusel. Columna única con
+form-control uniforme y miniaturas de lo actual (diseño del editor
+original de Enil). Mecánica segura HTMX como el hero.
+{% endcomment %}
+<form hx-post="{% url 'core:landing-main-editar' %}"
+      hx-target="#mainContent" hx-swap="outerHTML"
+      enctype="multipart/form-data">
+    {% csrf_token %}
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_main_subtitle">Subtítulo (etiqueta pequeña)</label>
+        {{ formulario.main_subtitle }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_main_title">Título</label>
+        {{ formulario.main_title }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_main_content">Contenido</label>
+        {{ formulario.main_content }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold">Imagen principal actual</label>
+        {% if landing.main_image %}
+            <img src="{{ landing.main_image.url }}" alt="Imagen principal actual"
+                 class="img-fluid rounded d-block mb-2" style="max-height: 180px;">
+        {% else %}
+            <p class="text-soft small mb-2">No hay imagen personalizada (se usa la de fábrica).</p>
+        {% endif %}
+        <label class="form-label small fw-bold" for="id_main_image">Nueva imagen principal</label>
+        {{ formulario.main_image }}
+        <div class="form-text">JPG/PNG/WebP hasta 5 MB.</div>
+        {% for error in formulario.main_image.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <hr class="my-4">
+    <h6 class="small fw-bold text-uppercase text-soft mb-3">
+        <i class="bi bi-images"></i> Mini carrusel (imagen o video MP4)
+    </h6>
+
+    <div class="row g-3">
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Espacio 1 — actual</label>
+            {% if landing.carousel_item_1 %}
+                {% if landing.carousel_item_1.url|lower|slice:"-4:" == ".mp4" %}
+                    <span class="d-block small text-soft mb-1"><i class="bi bi-film"></i> Video actual</span>
+                {% else %}
+                    <img src="{{ landing.carousel_item_1.url }}" alt="Carrusel 1 actual"
+                         class="img-fluid rounded d-block mb-1" style="max-height: 84px;">
+                {% endif %}
+            {% else %}
+                <span class="d-block small text-soft mb-1">Vacío (se usa el de fábrica)</span>
+            {% endif %}
+            {{ formulario.carousel_item_1 }}
+            {% for error in formulario.carousel_item_1.errors %}
+            <div class="text-danger small">{{ error }}</div>
+            {% endfor %}
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Espacio 2 — actual</label>
+            {% if landing.carousel_item_2 %}
+                {% if landing.carousel_item_2.url|lower|slice:"-4:" == ".mp4" %}
+                    <span class="d-block small text-soft mb-1"><i class="bi bi-film"></i> Video actual</span>
+                {% else %}
+                    <img src="{{ landing.carousel_item_2.url }}" alt="Carrusel 2 actual"
+                         class="img-fluid rounded d-block mb-1" style="max-height: 84px;">
+                {% endif %}
+            {% else %}
+                <span class="d-block small text-soft mb-1">Vacío (se usa el de fábrica)</span>
+            {% endif %}
+            {{ formulario.carousel_item_2 }}
+            {% for error in formulario.carousel_item_2.errors %}
+            <div class="text-danger small">{{ error }}</div>
+            {% endfor %}
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small fw-bold">Espacio 3 — actual</label>
+            {% if landing.carousel_item_3 %}
+                {% if landing.carousel_item_3.url|lower|slice:"-4:" == ".mp4" %}
+                    <span class="d-block small text-soft mb-1"><i class="bi bi-film"></i> Video actual</span>
+                {% else %}
+                    <img src="{{ landing.carousel_item_3.url }}" alt="Carrusel 3 actual"
+                         class="img-fluid rounded d-block mb-1" style="max-height: 84px;">
+                {% endif %}
+            {% else %}
+                <span class="d-block small text-soft mb-1">Vacío (se usa el de fábrica)</span>
+            {% endif %}
+            {{ formulario.carousel_item_3 }}
+            {% for error in formulario.carousel_item_3.errors %}
+            <div class="text-danger small">{{ error }}</div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="form-text mt-1">Cada espacio: imagen JPG/PNG/WebP (5 MB) o video MP4 (50 MB). Vacío = conservar el actual.</div>
+
+    <div class="d-flex justify-content-end gap-2 mt-4">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check-lg"></i> Guardar
+        </button>
+    </div>
+</form>

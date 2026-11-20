@@ -495,3 +495,84 @@ class LandingHeroForm(forms.ModelForm):
         finally:
             imagen.seek(0)
         return imagen
+
+
+def _es_subida_nueva(archivo):
+    from django.core.files.uploadedfile import UploadedFile
+    return archivo is not None and isinstance(archivo, UploadedFile)
+
+
+def _validar_imagen_landing(archivo, campo="La imagen"):
+    """Imágenes de la landing: peso máximo + verificación Pillow real.
+    Solo se valida lo RECIÉN SUBIDO (el archivo existente se conserva)."""
+    if not _es_subida_nueva(archivo):
+        return archivo
+    if archivo.size > MAX_PORTADA_MB * 1024 * 1024:
+        raise forms.ValidationError(f"{campo} no puede superar {MAX_PORTADA_MB} MB.")
+    from PIL import Image as _PIL
+    try:
+        with _PIL.open(archivo) as prueba:
+            prueba.verify()
+    except Exception:
+        raise forms.ValidationError(f"{campo} no es una imagen válida.")
+    finally:
+        archivo.seek(0)
+    return archivo
+
+
+MAX_CARRUSEL_VIDEO_MB = 50
+EXTENSIONES_CARRUSEL = {".jpg", ".jpeg", ".png", ".webp", ".mp4"}
+
+
+def _validar_medio_carrusel(archivo, numero):
+    """Carrusel: imagen (verificada) o video MP4 (tope de peso)."""
+    if not _es_subida_nueva(archivo):
+        return archivo
+    import os as _os
+    extension = _os.path.splitext(archivo.name)[1].lower()
+    if extension not in EXTENSIONES_CARRUSEL:
+        raise forms.ValidationError(
+            "Solo JPG/PNG/WebP (imagen) o MP4 (video)."
+        )
+    if extension == ".mp4":
+        if archivo.size > MAX_CARRUSEL_VIDEO_MB * 1024 * 1024:
+            raise forms.ValidationError(
+                f"El video del carrusel no puede superar {MAX_CARRUSEL_VIDEO_MB} MB."
+            )
+        return archivo
+    return _validar_imagen_landing(archivo, f"La imagen {numero} del carrusel")
+
+
+class LandingMainForm(forms.ModelForm):
+    """F2.6 pieza 2: contenido principal + carrusel (diseño en columna
+    única del editor original de Enil)."""
+
+    class Meta:
+        model = LandingPage
+        fields = ["main_subtitle", "main_title", "main_content", "main_image",
+                  "carousel_item_1", "carousel_item_2", "carousel_item_3"]
+        widgets = {
+            "main_subtitle": forms.TextInput(attrs={"class": "form-control"}),
+            "main_title": forms.TextInput(attrs={"class": "form-control"}),
+            "main_content": forms.Textarea(
+                attrs={"class": "form-control", "rows": 5}
+            ),
+            "main_image": forms.FileInput(attrs={"class": "form-control"}),
+            "carousel_item_1": forms.FileInput(attrs={"class": "form-control"}),
+            "carousel_item_2": forms.FileInput(attrs={"class": "form-control"}),
+            "carousel_item_3": forms.FileInput(attrs={"class": "form-control"}),
+        }
+
+    def clean_main_image(self):
+        return _validar_imagen_landing(
+            self.cleaned_data.get("main_image"), "La imagen principal"
+        )
+
+    def clean_carousel_item_1(self):
+        return _validar_medio_carrusel(self.cleaned_data.get("carousel_item_1"), 1)
+
+    def clean_carousel_item_2(self):
+        return _validar_medio_carrusel(self.cleaned_data.get("carousel_item_2"), 2)
+
+    def clean_carousel_item_3(self):
+        return _validar_medio_carrusel(self.cleaned_data.get("carousel_item_3"), 3)

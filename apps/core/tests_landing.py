@@ -158,3 +158,95 @@ class EditarHeroTests(EditorLandingBase):
         self.assertTrue(self.tenant.landing.hero_image)
         # hero_image_path usa nombre determinista por extensión
         self.assertIn("branding/personalized/hero", self.tenant.landing.hero_image.name)
+
+
+class EditarMainTests(EditorLandingBase):
+    """F2.6 pieza 2: contenido principal + carrusel."""
+
+    def test_get_trae_el_formulario(self):
+        self.client.force_login(self.owner)
+        respuesta = self.client.get(reverse("core:landing-main-editar"))
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertContains(respuesta, "Mini carrusel")
+
+    def test_post_valido_guarda_y_devuelve_el_bloque(self):
+        self.client.force_login(self.owner)
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            respuesta = self.client.post(
+                reverse("core:landing-main-editar"),
+                {"main_title": "Ciencia con datos propios",
+                 "main_subtitle": "Monitoreo comunitario",
+                 "main_content": "Texto nuevo del bloque."},
+            )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertIn("landing:editada", respuesta["HX-Trigger"])
+        self.assertContains(respuesta, 'id="mainContent"')
+        self.assertContains(respuesta, "Ciencia con datos propios")
+        self.tenant.landing.refresh_from_db()
+        self.assertEqual(self.tenant.landing.main_title, "Ciencia con datos propios")
+
+    def test_titulo_malicioso_viaja_escapado(self):
+        self.client.force_login(self.owner)
+        respuesta = self.client.post(
+            reverse("core:landing-main-editar"),
+            {"main_title": '<script>alert("x")</script>'},
+        )
+        self.assertNotIn(b"<script>alert", respuesta.content)
+        self.assertIn(b"&lt;script&gt;", respuesta.content)
+
+    def test_imagen_principal_falsa_rechazada(self):
+        self.client.force_login(self.owner)
+        falsa = SimpleUploadedFile(
+            "mala.jpg", b"esto no es una imagen", content_type="image/jpeg"
+        )
+        respuesta = self.client.post(
+            reverse("core:landing-main-editar"), {"main_image": falsa}
+        )
+        self.assertIn("HX-Retarget", respuesta)
+        self.assertIn("text-danger", respuesta.content.decode())
+
+    def test_carrusel_acepta_imagen_y_la_guarda(self):
+        self.client.force_login(self.owner)
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            respuesta = self.client.post(
+                reverse("core:landing-main-editar"),
+                {"carousel_item_2": _png("carru2.jpg", color=(30, 90, 160))},
+            )
+        self.assertEqual(respuesta.status_code, 200)
+        self.tenant.landing.refresh_from_db()
+        self.assertIn("carousel_2", self.tenant.landing.carousel_item_2.name)
+
+    def test_carrusel_acepta_mp4_con_tope(self):
+        from unittest.mock import patch
+        from . import forms
+        self.client.force_login(self.owner)
+        video = SimpleUploadedFile(
+            "clip.mp4", b"0000000000", content_type="video/mp4"
+        )
+        with override_settings(MEDIA_ROOT=self.media_temp):
+            respuesta = self.client.post(
+                reverse("core:landing-main-editar"),
+                {"carousel_item_1": video},
+            )
+        self.assertEqual(respuesta.status_code, 200)
+        self.tenant.landing.refresh_from_db()
+        self.assertTrue(self.tenant.landing.carousel_item_1)
+
+        # ... pero el tope de peso se respeta (límite parcheado a casi nada)
+        grande = SimpleUploadedFile("gordo.mp4", b"0" * 10, content_type="video/mp4")
+        with patch.object(forms, "MAX_CARRUSEL_VIDEO_MB", 0.000001):
+            respuesta = self.client.post(
+                reverse("core:landing-main-editar"),
+                {"carousel_item_1": grande},
+            )
+        self.assertIn("HX-Retarget", respuesta)
+        self.assertIn("no puede superar", respuesta.content.decode())
+
+    def test_carrusel_formato_inventado_rechazado(self):
+        self.client.force_login(self.owner)
+        rarito = SimpleUploadedFile("cosa.exe", b"x", content_type="application/octet-stream")
+        respuesta = self.client.post(
+            reverse("core:landing-main-editar"), {"carousel_item_3": rarito}
+        )
+        self.assertIn("HX-Retarget", respuesta)
+        self.assertIn("Solo JPG/PNG/WebP", respuesta.content.decode())

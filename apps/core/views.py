@@ -98,6 +98,45 @@ def _landing_actual(request):
 
 
 @project_member_required(roles=("owner", "manager"))
+def landing_main_editar(request):
+    """F2.6 pieza 2: contenido principal + carrusel. Mismo contrato que el
+    hero: GET abre el formulario en el modal; POST válido re-renderiza el
+    bloque #mainContent en su lugar; inválido vuelve al modal."""
+    from .forms import LandingMainForm
+
+    landing = _landing_actual(request)
+    if request.method == "POST":
+        formulario = LandingMainForm(request.POST, request.FILES, instance=landing)
+        if formulario.is_valid():
+            formulario.save()
+            respuesta = render(
+                request,
+                "core/landing/_main.html",
+                {"landing": landing, "puede_editar": True,
+                 "project": getattr(request, "project", None)},
+            )
+            respuesta["HX-Trigger"] = "landing:editada"
+            return respuesta
+        respuesta = render(
+            request,
+            "core/landing/editor/_main_form.html",
+            {"formulario": formulario, "landing": landing,
+             "project": getattr(request, "project", None)},
+        )
+        respuesta["HX-Retarget"] = "#modalEditorCuerpo"
+        respuesta["HX-Reswap"] = "innerHTML"
+        return respuesta
+
+    formulario = LandingMainForm(instance=landing)
+    return render(
+        request,
+        "core/landing/editor/_main_form.html",
+        {"formulario": formulario, "landing": landing,
+         "project": getattr(request, "project", None)},
+    )
+
+
+@project_member_required(roles=("owner", "manager"))
 def landing_hero_editar(request):
     """F2.6 pieza 1: edición del hero. GET abre el formulario en el modal
     del editor; POST valida (incluida la imagen, de verdad) y devuelve el

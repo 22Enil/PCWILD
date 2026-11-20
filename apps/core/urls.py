@@ -13,6 +13,11 @@ urlpatterns = [
         views.landing_hero_editar,
         name="landing-hero-editar",
     ),
+    path(
+        "landing/editor/main/",
+        views.landing_main_editar,
+        name="landing-main-editar",
+    ),
     path("proyectos/", views.TrapProjectListView.as_view(), name="project-list"),
     path(
         "proyectos/crear/<int:step>/",
