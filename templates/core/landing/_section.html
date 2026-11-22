@@ -1,5 +1,49 @@
 <!-- Parcial re-renderizable: unidad mínima del editor de la Fase 2 -->
 <div class="mb-5 page-section" data-section-id="{{ section.id }}" id="section-{{ section.id }}">
+
+    {% if puede_editar %}
+    <!-- F2.6 pieza 3: controles de la sección (cabecera derecha, patrón
+         del editor original de Enil) -->
+    <div class="d-flex justify-content-end gap-1 mb-2">
+        {% if not primero %}
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                hx-post="{% url 'core:landing-seccion-mover' section.pk 'subir' %}"
+                hx-target="#landingSecciones" hx-swap="outerHTML"
+                title="Subir esta sección">
+            <i class="bi bi-arrow-up"></i>
+        </button>
+        {% endif %}
+        {% if not ultimo %}
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                hx-post="{% url 'core:landing-seccion-mover' section.pk 'bajar' %}"
+                hx-target="#landingSecciones" hx-swap="outerHTML"
+                title="Bajar esta sección">
+            <i class="bi bi-arrow-down"></i>
+        </button>
+        {% endif %}
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                hx-post="{% url 'core:landing-seccion-activar' section.pk %}"
+                hx-target="#landingSecciones" hx-swap="outerHTML"
+                title="Ocultar de la página (queda en el estante de inactivas)">
+            <i class="bi bi-eye-slash"></i>
+        </button>
+        <button type="button"
+                class="btn btn-sm btn-outline-secondary"
+                data-bs-toggle="modal" data-bs-target="#modalEditorLanding"
+                hx-get="{% url 'core:landing-seccion-editar' section.pk %}"
+                hx-target="#modalEditorCuerpo" hx-swap="innerHTML">
+            <i class="bi bi-pencil-square"></i> Editar
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-danger"
+                hx-post="{% url 'core:landing-seccion-eliminar' section.pk %}"
+                hx-target="#landingSecciones" hx-swap="outerHTML"
+                hx-confirm="¿Eliminar esta sección para siempre? (Si solo quieres ocultarla, usa el ojo tachado)"
+                title="Eliminar de verdad">
+            <i class="bi bi-trash3"></i>
+        </button>
+    </div>
+    {% endif %}
+
     <div class="row align-items-center mb-5">
 
         {% if section.display_order|divisibleby:2 %}

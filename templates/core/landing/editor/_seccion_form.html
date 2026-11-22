@@ -1,0 +1,54 @@
+{% comment %}
+F2.6 pieza 3: crear/editar sección. Columna única con form-control
+uniforme (diseño del editor original de Enil). POST válido re-renderiza
+#landingSecciones en la página y cierra el modal; inválido vuelve aquí.
+{% endcomment %}
+<form hx-post="{% url 'core:landing-seccion-editar' seccion.pk|default:0 %}"
+      hx-target="#landingSecciones" hx-swap="outerHTML"
+      enctype="multipart/form-data">
+    {% csrf_token %}
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_internal_name">Nombre interno <span class="text-soft fw-normal">(solo para ti, no se muestra)</span></label>
+        {{ formulario.internal_name }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_title">Título</label>
+        {{ formulario.title }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_content">Contenido</label>
+        {{ formulario.content }}
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label small fw-bold" for="id_section_type">Tipo de sección</label>
+        {{ formulario.section_type }}
+        <div class="form-text">Texto + Imagen alterna el lado según la posición (zigzag de la página).</div>
+    </div>
+
+    <div class="mb-2">
+        <label class="form-label small fw-bold">Imagen actual</label>
+        {% if seccion and seccion.image %}
+            <img src="{{ seccion.image.url }}" alt="Imagen actual de la sección"
+                 class="img-fluid rounded d-block mb-2" style="max-height: 180px;">
+        {% else %}
+            <p class="text-soft small mb-2">Sin imagen (las secciones de solo texto la omiten).</p>
+        {% endif %}
+        <label class="form-label small fw-bold" for="id_image">Nueva imagen</label>
+        {{ formulario.image }}
+        <div class="form-text">JPG/PNG/WebP hasta 5 MB.</div>
+        {% for error in formulario.image.errors %}
+        <div class="text-danger small">{{ error }}</div>
+        {% endfor %}
+    </div>
+
+    <div class="d-flex justify-content-end gap-2 mt-3">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+        <button type="submit" class="btn btn-primary">
+            <i class="bi bi-check-lg"></i> Guardar
+        </button>
+    </div>
+</form>

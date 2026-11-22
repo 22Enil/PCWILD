@@ -29,17 +29,9 @@
 
     {% include "core/landing/_main.html" %}
 
-    <!-- Secciones de la página -->
+    <!-- Secciones de la página (F2.6: el contenedor es el ancla del editor) -->
     <hr class="my-1">
-    <div class="container py-5">
-        {% for section in sections %}
-            {% include "core/landing/_section.html" with section=section %}
-        {% empty %}
-            <div class="text-center py-5">
-                <p class="text-muted">No hay secciones configuradas.</p>
-            </div>
-        {% endfor %}
-    </div>
+    {% include "core/landing/_secciones.html" %}
 
 </div>
 
@@ -66,9 +58,22 @@
 </div>
 <script>
     document.body.addEventListener("landing:editada", function () {
-        bootstrap.Modal.getOrCreateInstance(
-            document.getElementById("modalEditorLanding")
-        ).hide();
+        const modal = document.getElementById("modalEditorLanding");
+        const instancia = bootstrap.Modal.getOrCreateInstance(modal);
+        instancia.hide();
+        // Red de seguridad: si una transición atascada deja el modal
+        // "abierto" para Bootstrap (visto en vivo: _isTransitioning pegado
+        // y todo hide() ignorado), forzamos el estado final directamente.
+        setTimeout(function () {
+            if (instancia._isShown) {
+                modal.classList.remove("show");
+                modal.style.display = "none";
+                document.querySelectorAll(".modal-backdrop").forEach(b => b.remove());
+                document.body.classList.remove("modal-open");
+                instancia._isShown = false;
+                instancia._isTransitioning = false;
+            }
+        }, 350);
     });
 </script>
 {% endif %}

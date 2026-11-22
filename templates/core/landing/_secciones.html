@@ -1,0 +1,48 @@
+{% comment %}
+F2.6 pieza 3: contenedor de secciones — es el ANCLA del editor
+(#landingSecciones): toda acción (crear/editar/eliminar/mover/activar)
+re-renderiza este parcial completo desde el servidor.
+{% endcomment %}
+<div class="container py-5" id="landingSecciones">
+
+    {% for section in sections %}
+        {% include "core/landing/_section.html" with section=section primero=forloop.first ultimo=forloop.last %}
+    {% empty %}
+        <div class="text-center py-5">
+            <p class="text-muted">No hay secciones configuradas.</p>
+        </div>
+    {% endfor %}
+
+    {% if puede_editar %}
+    <!-- Estante de inactivas: desactivar no borra — se reactiva desde aquí -->
+    {% if secciones_inactivas %}
+    <div class="alert alert-light border d-flex flex-wrap align-items-center gap-2 py-2">
+        <span class="small text-soft fw-bold">
+            <i class="bi bi-eye-slash"></i> Secciones inactivas (no se ven en la página):
+        </span>
+        {% for inactiva in secciones_inactivas %}
+        <span class="d-inline-flex align-items-center gap-1 border rounded-pill px-2 py-1 small">
+            {{ inactiva.title|default:inactiva.internal_name|default:"Sin título" }}
+            <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none"
+                    hx-post="{% url 'core:landing-seccion-activar' inactiva.pk %}"
+                    hx-target="#landingSecciones" hx-swap="outerHTML"
+                    title="Volver a mostrar esta sección">
+                <i class="bi bi-arrow-clockwise"></i> Activar
+            </button>
+        </span>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="d-flex justify-content-center mb-5">
+        <button type="button"
+                class="btn btn-sm btn-outline-primary"
+                data-bs-toggle="modal" data-bs-target="#modalEditorLanding"
+                hx-get="{% url 'core:landing-seccion-editar' 0 %}"
+                hx-target="#modalEditorCuerpo" hx-swap="innerHTML">
+            <i class="bi bi-plus-lg"></i> Agregar sección
+        </button>
+    </div>
+    {% endif %}
+
+</div>

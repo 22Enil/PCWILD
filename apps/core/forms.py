@@ -576,3 +576,25 @@ class LandingMainForm(forms.ModelForm):
 
     def clean_carousel_item_3(self):
         return _validar_medio_carrusel(self.cleaned_data.get("carousel_item_3"), 3)
+
+
+class SeccionForm(forms.ModelForm):
+    """F2.6 pieza 3: crear/editar una sección de la landing."""
+
+    class Meta:
+        from .models import PageSection
+
+        model = PageSection
+        fields = ["internal_name", "title", "content", "image", "section_type"]
+        widgets = {
+            "internal_name": forms.TextInput(attrs={"class": "form-control"}),
+            "title": forms.TextInput(attrs={"class": "form-control"}),
+            "content": forms.Textarea(attrs={"class": "form-control", "rows": 5}),
+            "image": forms.FileInput(attrs={"class": "form-control"}),
+            "section_type": forms.Select(attrs={"class": "form-select"}),
+        }
+
+    def clean_image(self):
+        return _validar_imagen_landing(
+            self.cleaned_data.get("image"), "La imagen de la sección"
+        )

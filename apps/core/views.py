@@ -42,6 +42,7 @@ from .models import (
     GlobalLabel,
     Label,
     LandingPage,
+    PageSection,
     Station,
     TrapProject,
     TrapProjectAccess,
@@ -95,6 +96,145 @@ def _puede_editar_landing(request):
 def _landing_actual(request):
     """La LandingPage del inquilino, creándola si es la primera edición."""
     return LandingPage.objects.get_or_create(project=request.project)[0]
+
+
+# --- F2.6 pieza 3: secciones (crear/editar/eliminar, orden, activar) ---
+
+def _contexto_secciones(request):
+    """Secciones activas (ordenadas) + inactivas para el estante del editor."""
+    proyecto = getattr(request, "project", None)
+    secciones, inactivas = [], []
+    if proyecto:
+        base = proyecto.page_sections.order_by("display_order", "id")
+        secciones = list(base.filter(is_active=True))
+        inactivas = list(base.filter(is_active=False))
+    return {"sections": secciones, "secciones_inactivas": inactivas}
+
+
+def _render_secciones(request, extra=None):
+    contexto = _contexto_secciones(request)
+    contexto.update({
+        "puede_editar": True,
+        "project": getattr(request, "project", None),
+    })
+    contexto.update(extra or {})
+    return render(request, "core/landing/_secciones.html", contexto)
+
+
+@project_member_required(roles=("owner", "manager"))
+def landing_seccion_editar(request, seccion_pk):
+    """Crear (pk=0) o editar una sección. GET abre el formulario; POST
+    válido re-renderiza el contenedor #landingSecciones y cierra el modal."""
+    from .forms import SeccionForm
+    from .models import PageSection
+
+    seccion = None
+    if seccion_pk:
+        seccion = get_object_or_404(
+            PageSection, pk=seccion_pk, project=request.project
+        )
+
+    if request.method == "POST":
+        formulario = SeccionForm(request.POST, request.FILES, instance=seccion)
+        if formulario.is_valid():
+            nueva = formulario.save(commit=False)
+            nueva.project = request.project
+            if nueva.display_order == 0:
+                ultima = (
+                    request.project.page_sections.order_by("-display_order").first()
+                )
+                nueva.display_order = (ultima.display_order + 1) if ultima else 1
+            nueva.save()
+            respuesta = _render_secciones(request)
+            respuesta["HX-Trigger"] = "landing:editada"
+            return respuesta
+        respuesta = render(
+            request,
+            "core/landing/editor/_seccion_form.html",
+            {"formulario": formulario, "seccion": seccion,
+             "project": getattr(request, "project", None)},
+        )
+        respuesta["HX-Retarget"] = "#modalEditorCuerpo"
+        respuesta["HX-Reswap"] = "innerHTML"
+        return respuesta
+
+    formulario = SeccionForm(instance=seccion)
+    return render(
+        request,
+        "core/landing/editor/_seccion_form.html",
+        {"formulario": formulario, "seccion": seccion,
+         "project": getattr(request, "project", None)},
+    )
+
+
+@project_member_required(roles=("owner", "manager"))
+@require_POST
+def landing_seccion_eliminar(request, seccion_pk):
+    """Elimina la sección (y su imagen del disco) — con confirmación previa
+    en el propio botón (hx-confirm)."""
+    from .models import PageSection
+
+    seccion = get_object_or_404(
+        PageSection, pk=seccion_pk, project=request.project
+    )
+    if seccion.image:
+        seccion.image.storage.delete(seccion.image.name)
+    seccion.delete()
+    return _render_secciones(request)
+
+
+@project_member_required(roles=("owner", "manager"))
+@require_POST
+def landing_seccion_mover(request, seccion_pk, direccion):
+    """Sube/baja una sección intercambiando su lugar con la vecina. El
+    orden se normaliza a 1,2,3… ANTES del intercambio: el zigzag visual de
+    la landing alterna por paridad del display_order y no debe romperse."""
+    from .models import PageSection
+
+    if direccion not in ("subir", "bajar"):
+        return HttpResponse("Dirección inválida", status=400)
+    seccion = get_object_or_404(
+        PageSection, pk=seccion_pk, project=request.project
+    )
+    ordenadas = list(
+        request.project.page_sections.filter(is_active=True)
+        .order_by("display_order", "id")
+    )
+    for indice, s in enumerate(ordenadas):
+        if s.display_order != indice + 1:
+            s.display_order = indice + 1
+    PageSection.objects.bulk_update(ordenadas, ["display_order"])
+
+    # OJO: `seccion` y su gemela en `ordenadas` son instancias distintas
+    # con el mismo pk (index() las da por iguales); el intercambio se
+    # hace con la instancia NORMALIZADA de la lista, nunca con la original
+    # en caché — si no, la vecina recibe el orden SIN normalizar.
+    if seccion in ordenadas:
+        i = ordenadas.index(seccion)
+        j = i + (1 if direccion == "bajar" else -1)
+        if 0 <= j < len(ordenadas):
+            objetivo = ordenadas[i]
+            vecina = ordenadas[j]
+            objetivo.display_order, vecina.display_order = (
+                vecina.display_order, objetivo.display_order,
+            )
+            PageSection.objects.bulk_update([objetivo, vecina], ["display_order"])
+    return _render_secciones(request)
+
+
+@project_member_required(roles=("owner", "manager"))
+@require_POST
+def landing_seccion_activar(request, seccion_pk):
+    """Activa/desactiva una sección: las inactivas NO se pierden — viven
+    en el estante del editor hasta reactivarse."""
+    from .models import PageSection
+
+    seccion = get_object_or_404(
+        PageSection, pk=seccion_pk, project=request.project
+    )
+    seccion.is_active = not seccion.is_active
+    seccion.save(update_fields=["is_active"])
+    return _render_secciones(request)
 
 
 @project_member_required(roles=("owner", "manager"))

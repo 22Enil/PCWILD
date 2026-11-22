@@ -18,6 +18,26 @@ urlpatterns = [
         views.landing_main_editar,
         name="landing-main-editar",
     ),
+    path(
+        "landing/editor/seccion/<int:seccion_pk>/",
+        views.landing_seccion_editar,
+        name="landing-seccion-editar",
+    ),
+    path(
+        "landing/editor/seccion/<int:seccion_pk>/eliminar/",
+        views.landing_seccion_eliminar,
+        name="landing-seccion-eliminar",
+    ),
+    path(
+        "landing/editor/seccion/<int:seccion_pk>/mover/<str:direccion>/",
+        views.landing_seccion_mover,
+        name="landing-seccion-mover",
+    ),
+    path(
+        "landing/editor/seccion/<int:seccion_pk>/activar/",
+        views.landing_seccion_activar,
+        name="landing-seccion-activar",
+    ),
     path("proyectos/", views.TrapProjectListView.as_view(), name="project-list"),
     path(
         "proyectos/crear/<int:step>/",

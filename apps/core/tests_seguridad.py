@@ -289,14 +289,29 @@ class EditorLandingAtaquesTests(BlindajeBase):
     """F2.6: el editor de landing es solo para owner/manager (regla: todo
     endpoint nuevo llega con sus pruebas de ataque)."""
 
+    def seccion_victima(self):
+        from .models import PageSection
+        return PageSection.objects.get_or_create(
+            project=self.tenant, title="SeccionSecreta", display_order=1
+        )[0]
+
     def test_atacante_miembro_no_edita_la_landing(self):
         """El atacante es member (mismo inquilino): 403, sin formulario."""
         self.client.force_login(self.atacante)
-        for nombre in ("landing-hero-editar", "landing-main-editar"):
-            url = reverse("core:" + nombre)
+        rutas = [
+            ("landing-hero-editar", {}),
+            ("landing-main-editar", {}),
+            ("landing-seccion-editar", {"seccion_pk": 0}),
+            ("landing-seccion-editar", {"seccion_pk": self.seccion_victima().pk}),
+            ("landing-seccion-eliminar", {"seccion_pk": self.seccion_victima().pk}),
+            ("landing-seccion-mover", {"seccion_pk": self.seccion_victima().pk, "direccion": "subir"}),
+            ("landing-seccion-activar", {"seccion_pk": self.seccion_victima().pk}),
+        ]
+        for nombre, kwargs in rutas:
+            url = reverse("core:" + nombre, kwargs=kwargs)
             respuesta = self.client.get(url)
             self.assertEqual(respuesta.status_code, 403, nombre)
-            respuesta = self.client.post(url, {"hero_title": "Hackeado", "main_title": "Hackeado"})
+            respuesta = self.client.post(url, {"title": "Hackeado"})
             self.assertEqual(respuesta.status_code, 403, nombre)
         # y la landing de la víctima no cambió
         landing = self.tenant.landing
