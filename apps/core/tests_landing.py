@@ -69,6 +69,19 @@ class PermisosEditorTests(EditorLandingBase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertNotContains(respuesta, 'id="modalEditorLanding"')
 
+    def test_landing_de_autenticado_no_se_guarda_en_cache(self):
+        """El susto del admin: el navegador le servía una copia vieja sin
+        botones. Con sesión → encabezados que prohíben el caché."""
+        self.client.force_login(self.owner)
+        respuesta = self.client.get("/")
+        self.assertEqual(respuesta["Cache-Control"], "no-store, must-revalidate")
+        self.assertEqual(respuesta["Pragma"], "no-cache")
+
+    def test_landing_de_anonimo_puede_cachearse(self):
+        self.client.logout()
+        respuesta = self.client.get("/")
+        self.assertNotEqual(respuesta.get("Cache-Control", ""), "no-store, must-revalidate")
+
     def test_member_no_puede_tocar_el_endpoint(self):
         from django.contrib.auth import get_user_model
         User = get_user_model()

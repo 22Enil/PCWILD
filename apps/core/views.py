@@ -62,6 +62,18 @@ class HomeView(ProjectContextMixin, TemplateView):
 
     template_name = "core/home.html"
 
+    def dispatch(self, request, *args, **kwargs):
+        respuesta = super().dispatch(request, *args, **kwargs)
+        # La landing CAMBIA según quién la mira (botones de editor para
+        # owner/manager): para usuarios con sesión es privada — jamás se
+        # guarda en caché (el "susto del admin sin botones" fue el
+        # navegador sirviendo una copia vieja). El anónimo ve siempre lo
+        # mismo y SÍ puede cachear.
+        if request.user.is_authenticated:
+            respuesta["Cache-Control"] = "no-store, must-revalidate"
+            respuesta["Pragma"] = "no-cache"
+        return respuesta
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         project = context.get("project")
