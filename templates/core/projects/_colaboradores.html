@@ -1,0 +1,66 @@
+{% comment %}
+Colaboradores del proyecto (post-F2.6): lista + quitar + invitar por
+nombre de usuario. Es dueño de su ancla #colaboradoresCuerpo — toda
+acción re-renderiza este parcial desde el servidor.
+{% endcomment %}
+<div id="colaboradoresCuerpo">
+    {% if mensaje %}
+    <div class="alert alert-{{ tipo_mensaje|default:'success' }} py-2 mt-2">
+        {{ mensaje }}
+    </div>
+    {% endif %}
+
+    <h6 class="small fw-bold text-uppercase text-soft mb-2">
+        <i class="bi bi-people"></i> Colaboradores
+    </h6>
+
+    <ul class="list-group mb-3">
+        {% for acceso in colaboradores %}
+        <li class="list-group-item d-flex align-items-center justify-content-between gap-2 px-2">
+            <span class="d-flex align-items-center gap-2 text-truncate">
+                <span class="badge rounded-circle bg-secondary d-inline-flex align-items-center justify-content-center"
+                      style="width: 30px; height: 30px; font-size: .8rem;">
+                    {{ acceso.user.username|first|upper }}
+                </span>
+                <span class="text-truncate">
+                    {{ acceso.user.username }}
+                    {% if acceso.role == "creator" %}
+                        <span class="badge text-bg-dark ms-1">Creador</span>
+                    {% endif %}
+                    <br>
+                    <small class="text-soft">Desde {{ acceso.created_at|date:"d M Y" }}</small>
+                </span>
+            </span>
+            {% if acceso.role != "creator" %}
+            <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0"
+                    hx-post="{% url 'core:colaborador-quitar' trap_project.pk acceso.pk %}"
+                    hx-target="#colaboradoresCuerpo" hx-swap="outerHTML"
+                    hx-confirm="¿Quitar a {{ acceso.user.username }} del proyecto?">
+                Quitar
+            </button>
+            {% endif %}
+        </li>
+        {% empty %}
+        <li class="list-group-item text-soft small">
+            Nadie más tiene acceso a este proyecto todavía.
+        </li>
+        {% endfor %}
+    </ul>
+
+    <form hx-post="{% url 'core:colaboradores-panel' trap_project.pk %}"
+          hx-target="#colaboradoresCuerpo" hx-swap="outerHTML">
+        {% csrf_token %}
+        <label class="form-label small fw-bold" for="id_username_invitar">Invitar por nombre de usuario</label>
+        <div class="d-flex gap-2">
+            <input type="text" name="username" id="id_username_invitar"
+                   class="form-control" placeholder="p. ej. maria"
+                   autocomplete="off">
+            <button type="submit" class="btn btn-primary flex-shrink-0">
+                <i class="bi bi-person-plus"></i> Invitar
+            </button>
+        </div>
+        <div class="form-text">
+            La persona debe pertenecer a tu organización. Lo invitar por correo llegará con el servidor público (Etapa 2).
+        </div>
+    </form>
+</div>

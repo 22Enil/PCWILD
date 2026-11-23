@@ -33,6 +33,23 @@
                 </p>
             </div>
             <div class="d-flex gap-2">
+                {% if es_creador %}
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                        data-bs-toggle="modal" data-bs-target="#modalColaboradores"
+                        hx-get="{% url 'core:colaboradores-panel' trap_project.pk %}"
+                        hx-target="#modalColaboradoresCuerpo" hx-swap="innerHTML"
+                        title="Invitar o quitar colaboradores de este proyecto">
+                    <i class="bi bi-people"></i> Colaboradores
+                </button>
+                {% endif %}
+                {% if es_colaborador %}
+                <button type="button" class="btn btn-sm btn-outline-danger"
+                        hx-post="{% url 'core:colaborador-salir' trap_project.pk %}"
+                        hx-confirm="¿Salir de este proyecto? Perderás el acceso hasta que el creador te invite de nuevo."
+                        title="Abandonar este proyecto compartido contigo">
+                    <i class="bi bi-box-arrow-right"></i> Salir del proyecto
+                </button>
+                {% endif %}
                 <a href="{% url 'core:exportar-csv' trap_project.pk %}" class="btn btn-outline-success btn-sm"
                    title="Descarga la base de datos del proyecto (CSV): registros etiquetados, incluidos los liberados">
                     <i class="bi bi-download"></i> Base de datos (CSV)
@@ -209,4 +226,25 @@
         dibujarEstaciones();
     })();
 </script>
+
+{% if es_creador %}
+<!-- Colaboradores: modal (patrón Cortes). El cuerpo lo llena HTMX. -->
+<div class="modal fade" id="modalColaboradores" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">
+                    <i class="bi bi-people"></i> Colaboradores — {{ trap_project.name }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="modalColaboradoresCuerpo">
+                <div class="text-center py-4 text-muted">
+                    <div class="spinner-border spinner-border-sm"></div> Cargando…
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

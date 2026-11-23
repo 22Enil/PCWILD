@@ -625,6 +625,12 @@ class TrapProjectDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, Det
         trap = context["trap_project"]
         context["stations"] = trap.stations.all().order_by("id")
         context["form"] = StationForm(trap_project=trap)
+        # Colaboradores: encabezado adaptativo (creador gestiona, invitado sale)
+        context["es_creador"] = trap.created_by == self.request.user
+        context["es_colaborador"] = (
+            not context["es_creador"]
+            and trap.accesses.filter(user=self.request.user).exists()
+        )
         return context
 
 
@@ -639,6 +645,104 @@ def _render_columna_estaciones(request, trap, form):
             "project": getattr(request, "project", None),
         },
     )
+
+
+# --- Colaboradores (post-F2.6): invitar / quitar / salir --------------------
+# Acuerdo con Enil 2026-11: gestiona SOLO el creador (modal en la página
+# del proyecto, patrón Cortes); un solo nivel "collaborator" con acceso
+# completo; el invitado puede salirse solo; invitación por nombre de
+# usuario (por correo será Etapa 2). La BD ya exige una fila por persona.
+
+
+@project_member_required()
+def colaboradores_panel(request, pk):
+    """GET: lista + formulario en el modal. POST: invitar por nombre de
+    usuario. Solo el creador del proyecto."""
+    from .models import TrapProjectAccess
+
+    trap = _trap_project_con_acceso(request, pk)
+    if trap.created_by != request.user:
+        return HttpResponse("Solo el creador gestiona colaboradores", status=403)
+
+    mensaje, tipo = None, "success"
+    if request.method == "POST":
+        nombre = request.POST.get("username", "").strip()
+        from django.contrib.auth import get_user_model
+        invitado = get_user_model().objects.filter(username=nombre).first()
+        if not nombre:
+            mensaje, tipo = "Escribe el nombre de usuario de la persona.", "danger"
+        elif invitado is None:
+            mensaje, tipo = f'No hay nadie con el nombre «{nombre}».', "danger"
+        elif invitado == trap.created_by:
+            mensaje, tipo = "El creador ya tiene acceso (no necesita invitación).", "warning"
+        elif trap.accesses.filter(user=invitado).exists():
+            mensaje, tipo = f'«{nombre}» ya es colaborador de este proyecto.', "warning"
+        elif not invitado.project_memberships.filter(project=request.project).exists():
+            mensaje, tipo = (
+                f'«{nombre}» existe pero no pertenece a tu organización; '
+                "no podría entrar a nada.", "danger"
+            )
+        else:
+            TrapProjectAccess.objects.get_or_create(
+                user=invitado, trap_project=trap,
+                defaults={"role": "collaborator"},
+            )
+            mensaje = f'«{nombre}» ahora es colaborador.'
+
+    colaboradores = trap.accesses.select_related("user").order_by("created_at")
+    return render(
+        request,
+        "core/projects/_colaboradores.html",
+        {"trap_project": trap, "colaboradores": colaboradores,
+         "mensaje": mensaje, "tipo_mensaje": tipo},
+    )
+
+
+@project_member_required()
+@require_POST
+def colaborador_quitar(request, pk, user_pk):
+    """El creador retira a un colaborador. El creador mismo no se quita
+    (para eso está borrar el proyecto)."""
+    from .models import TrapProjectAccess
+
+    trap = _trap_project_con_acceso(request, pk)
+    if trap.created_by != request.user:
+        return HttpResponse("Solo el creador gestiona colaboradores", status=403)
+
+    acceso = get_object_or_404(
+        TrapProjectAccess, pk=user_pk, trap_project=trap,
+    )
+    if acceso.role == "creator" or acceso.user == trap.created_by:
+        return HttpResponse("El creador no se quita de su proyecto", status=400)
+    acceso.delete()
+    colaboradores = trap.accesses.select_related("user").order_by("created_at")
+    return render(
+        request,
+        "core/projects/_colaboradores.html",
+        {"trap_project": trap, "colaboradores": colaboradores,
+         "mensaje": f'«{acceso.user.username}» salió del proyecto.',
+         "tipo_mensaje": "success"},
+    )
+
+
+@project_member_required()
+@require_POST
+def colaborador_salir(request, pk):
+    """Un colaborador se retira a sí mismo. El creador no puede usar esto
+    (su salida sería borrar el proyecto)."""
+    from .models import TrapProjectAccess
+
+    trap = _trap_project_con_acceso(request, pk)
+    if trap.created_by == request.user:
+        return HttpResponse(
+            "Eres el creador: tu salida sería borrar el proyecto", status=400
+        )
+    trap.accesses.filter(user=request.user).delete()
+    if request.headers.get("HX-Request"):
+        respuesta = HttpResponse(status=200)
+        respuesta["HX-Redirect"] = reverse("core:project-list")
+        return respuesta
+    return redirect("core:project-list")
 
 
 @project_member_required()

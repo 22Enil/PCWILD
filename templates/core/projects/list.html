@@ -30,6 +30,12 @@
                                 <h2 class="h5 card-title mb-1">
                                     <a href="{% url 'core:project-detail' trap.pk %}"
                                        class="text-decoration-none">{{ trap.name }}</a>
+                                    {% if trap.created_by != request.user %}
+                                    <span class="badge text-bg-info align-middle" style="font-size: .55em;"
+                                          title="Este proyecto pertenece a otra persona que te dio acceso">
+                                        <i class="bi bi-people"></i> Compartido
+                                    </span>
+                                    {% endif %}
                                 </h2>
                                 <p class="text-soft small mb-2">
                                     <i class="bi bi-tag"></i> {{ trap.get_project_type_display }}

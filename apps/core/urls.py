@@ -60,6 +60,21 @@ urlpatterns = [
         name="exportar-csv",
     ),
     path(
+        "proyectos/<int:pk>/colaboradores/",
+        views.colaboradores_panel,
+        name="colaboradores-panel",
+    ),
+    path(
+        "proyectos/<int:pk>/colaboradores/<int:user_pk>/quitar/",
+        views.colaborador_quitar,
+        name="colaborador-quitar",
+    ),
+    path(
+        "proyectos/<int:pk>/colaboradores/salir/",
+        views.colaborador_salir,
+        name="colaborador-salir",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/crear/",
         views.station_create,
         name="station-create",
