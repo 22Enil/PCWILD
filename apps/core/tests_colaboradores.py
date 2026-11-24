@@ -160,8 +160,10 @@ class SalirTests(ColaboradoresBase):
         detalle = self.client.get(
             reverse("core:project-detail", kwargs={"pk": self.trap.pk})
         )
-        self.assertNotContains(detalle, 'id="modalColaboradores"')
+        # el colaborador ve su salida y el ver-equipo (solo lectura)
+        self.assertContains(detalle, 'id="modalColaboradores"')
         self.assertContains(detalle, "Salir del proyecto")
+        self.assertContains(detalle, "Ver el equipo")
 
 
 class ColaboradoresAtaquesTests(ColaboradoresBase):
@@ -181,6 +183,27 @@ class ColaboradoresAtaquesTests(ColaboradoresBase):
             "core:colaborador-quitar", kwargs={"pk": self.trap.pk, "user_pk": 9999}
         )
         self.assertEqual(self.client.post(url_quitar).status_code, 404)
+
+    def test_colaborador_ve_el_equipo_en_solo_lectura(self):
+        """Idea de Enil: el invitado puede ver quién más anda en el equipo
+        y quién es el dueño — sin invitar ni quitar."""
+        # como el wizard: la fila creator del dueño
+        TrapProjectAccess.objects.get_or_create(
+            user=self.usuario, trap_project=self.trap, role="creator"
+        )
+        self.client.post(self.url_panel, {"username": "maria"})
+        self.client.force_login(self.maria)
+        response = self.client.get(self.url_panel)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "solo lectura")
+        self.assertContains(response, "Creador")          # ve quién manda
+        self.assertContains(response, self.usuario.username)
+        self.assertNotContains(response, "Invitar por nombre")  # sin formulario
+        self.assertNotContains(response, ">Quitar<")           # sin botones
+        # e invitar por la fuerza le sale caro
+        self.assertEqual(
+            self.client.post(self.url_panel, {"username": "admin"}).status_code, 403
+        )
 
     def test_anonimo_redirigido_a_login(self):
         self.client.logout()

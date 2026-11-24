@@ -656,16 +656,20 @@ def _render_columna_estaciones(request, trap, form):
 
 @project_member_required()
 def colaboradores_panel(request, pk):
-    """GET: lista + formulario en el modal. POST: invitar por nombre de
-    usuario. Solo el creador del proyecto."""
+    """GET: el equipo del proyecto — el creador lo GESTIONA (formulario de
+    invitar + quitar) y el colaborador lo VE (solo lectura: nombres y
+    quién es el dueño — idea de Enil 2026-11-23). POST (invitar): solo
+    el creador."""
     from .models import TrapProjectAccess
 
     trap = _trap_project_con_acceso(request, pk)
-    if trap.created_by != request.user:
+    es_creador = trap.created_by == request.user
+
+    if request.method == "POST" and not es_creador:
         return HttpResponse("Solo el creador gestiona colaboradores", status=403)
 
     mensaje, tipo = None, "success"
-    if request.method == "POST":
+    if request.method == "POST" and es_creador:
         nombre = request.POST.get("username", "").strip()
         from django.contrib.auth import get_user_model
         invitado = get_user_model().objects.filter(username=nombre).first()
@@ -694,6 +698,7 @@ def colaboradores_panel(request, pk):
         request,
         "core/projects/_colaboradores.html",
         {"trap_project": trap, "colaboradores": colaboradores,
+         "es_creador": es_creador,
          "mensaje": mensaje, "tipo_mensaje": tipo},
     )
 

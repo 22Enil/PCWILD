@@ -31,7 +31,7 @@ acción re-renderiza este parcial desde el servidor.
                     <small class="text-soft">Desde {{ acceso.created_at|date:"d M Y" }}</small>
                 </span>
             </span>
-            {% if acceso.role != "creator" %}
+            {% if acceso.role != "creator" and es_creador %}
             <button type="button" class="btn btn-sm btn-outline-danger flex-shrink-0"
                     hx-post="{% url 'core:colaborador-quitar' trap_project.pk acceso.pk %}"
                     hx-target="#colaboradoresCuerpo" hx-swap="outerHTML"
@@ -47,6 +47,12 @@ acción re-renderiza este parcial desde el servidor.
         {% endfor %}
     </ul>
 
+    {% if not es_creador %}
+    <div class="alert alert-light border small py-2">
+        <i class="bi bi-info-circle"></i> Vista de solo lectura: el equipo lo gestiona
+        <b>{{ trap_project.created_by.username }}</b> (creador del proyecto).
+    </div>
+    {% else %}
     <form hx-post="{% url 'core:colaboradores-panel' trap_project.pk %}"
           hx-target="#colaboradoresCuerpo" hx-swap="outerHTML">
         {% csrf_token %}
@@ -60,7 +66,8 @@ acción re-renderiza este parcial desde el servidor.
             </button>
         </div>
         <div class="form-text">
-            La persona debe pertenecer a tu organización. Lo invitar por correo llegará con el servidor público (Etapa 2).
+            La persona debe pertenecer a tu organización. La invitación por correo llegará con el servidor público (Etapa 2).
         </div>
     </form>
+    {% endif %}
 </div>

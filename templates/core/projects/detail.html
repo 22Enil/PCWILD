@@ -43,6 +43,13 @@
                 </button>
                 {% endif %}
                 {% if es_colaborador %}
+                <button type="button" class="btn btn-outline-secondary btn-sm"
+                        data-bs-toggle="modal" data-bs-target="#modalColaboradores"
+                        hx-get="{% url 'core:colaboradores-panel' trap_project.pk %}"
+                        hx-target="#modalColaboradoresCuerpo" hx-swap="innerHTML"
+                        title="Ver el equipo de este proyecto">
+                    <i class="bi bi-people"></i>
+                </button>
                 <button type="button" class="btn btn-sm btn-outline-danger"
                         hx-post="{% url 'core:colaborador-salir' trap_project.pk %}"
                         hx-confirm="¿Salir de este proyecto? Perderás el acceso hasta que el creador te invite de nuevo."
@@ -227,8 +234,9 @@
     })();
 </script>
 
-{% if es_creador %}
-<!-- Colaboradores: modal (patrón Cortes). El cuerpo lo llena HTMX. -->
+{% if es_creador or es_colaborador %}
+<!-- Colaboradores: modal (patrón Cortes). El cuerpo lo llena HTMX;
+     el creador gestiona, el colaborador ve (solo lectura). -->
 <div class="modal fade" id="modalColaboradores" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
