@@ -4,8 +4,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
 # ffmpeg/ffprobe: conversion AVI/MKV/MOV->MP4 y validacion de videos (video.py)
+# exiftool: fechas EXIF de cada subida (apps/core/exif.py)
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg exiftool \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
