@@ -248,9 +248,13 @@ class ExiftoolRealTests(BaseConMiembro):
             metadata = registrar_metadatos(detection)
             detection.refresh_from_db()
         self.assertEqual(metadata.estado, "extraido")
-        # Un PNG sin EXIF igual trae las fechas del sistema de archivos
+        # Un PNG sin EXIF igual trae las fechas del sistema de archivos.
+        # file_create_date (birth time) solo existe en filesystems que lo
+        # reportan (NTFS sí; overlayfs de contenedores Linux no) —
+        # tolerante: se valida solo si el sistema lo entrega.
         self.assertIsNotNone(metadata.file_modify_date)
-        self.assertIsNotNone(metadata.file_create_date)
+        if metadata.file_create_date is not None:
+            self.assertLess(metadata.file_create_date, timezone.now())
         # Sin DateTimeOriginal ni CreateDate no se inventa captured_at
         self.assertIsNone(detection.captured_at)
 
