@@ -124,3 +124,13 @@ WORKER_TOKEN = config("WORKER_TOKEN", default="")
 # T1: exiftool extrae las fechas EXIF al subir cada registro. Si no está
 # disponible, los registros quedan "pendientes" para el trabajador (T2).
 EXIFTOOL_PATH = config("EXIFTOOL_PATH", default="exiftool")
+
+# Correo saliente (registro con puerta, T4): Gmail SMTP con contraseña de
+# aplicación en el .env. Sin credenciales el flujo NO se rompe — los envíos
+# fallan en silencio (log) y el veredicto del owner activa igual.
+EMAIL_HOST = config("EMAIL_HOST", default="smtp.gmail.com")
+EMAIL_PORT = config("EMAIL_PORT", default=587, cast=int)
+EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
+EMAIL_USE_TLS = config("EMAIL_USE_TLS", default=True, cast=bool)
+DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default=EMAIL_HOST_USER or "webmaster@localhost")
