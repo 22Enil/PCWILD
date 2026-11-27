@@ -172,3 +172,16 @@ class SolicitudRegistro(models.Model):
         self.veredicto_en = timezone.now()
         self.save(update_fields=["estado", "veredicto_en"])
         correo_veredicto(self)
+
+    def reabrir(self):
+        """Retira el veredicto: vuelve a pendiente y quita la membresía
+        otorgada (corrige una aprobación equivocada o repite la prueba).
+        Silencioso: no envía correo ni borra la cuenta."""
+        from apps.core.models import ProjectMembership
+
+        ProjectMembership.objects.filter(
+            user=self.user, project=self.project
+        ).delete()
+        self.estado = self.ESTADO_PENDIENTE
+        self.veredicto_en = None
+        self.save(update_fields=["estado", "veredicto_en"])

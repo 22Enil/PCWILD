@@ -41,7 +41,7 @@ class SolicitudRegistroAdmin(admin.ModelAdmin):
     list_display = ("user", "project", "institucion", "estado", "created_at", "veredicto_en")
     list_filter = ("estado", "project")
     search_fields = ("user__username", "user__email", "institucion")
-    actions = ("aprobar_solicitudes", "rechazar_solicitudes")
+    actions = ("aprobar_solicitudes", "rechazar_solicitudes", "reabrir_solicitudes")
 
     @admin.action(description="Aprobar solicitudes seleccionadas")
     def aprobar_solicitudes(self, request, queryset):
@@ -72,3 +72,18 @@ class SolicitudRegistroAdmin(admin.ModelAdmin):
             )
         else:
             self.message_user(request, "Ninguna solicitud pendiente en la selección.", messages.WARNING)
+
+    @admin.action(description="Reabrir solicitudes (volver a pendiente, retirando la membresía)")
+    def reabrir_solicitudes(self, request, queryset):
+        reabiertas = 0
+        for solicitud in queryset.exclude(estado=SolicitudRegistro.ESTADO_PENDIENTE):
+            solicitud.reabrir()
+            reabiertas += 1
+        if reabiertas:
+            self.message_user(
+                request,
+                f"{reabiertas} solicitud(es) reabierta(s): sin membresía y pendientes de nuevo.",
+                messages.SUCCESS,
+            )
+        else:
+            self.message_user(request, "Ninguna solicitud con veredicto en la selección.", messages.WARNING)

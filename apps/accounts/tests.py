@@ -487,6 +487,28 @@ class VeredictoTests(RegisterBase):
             SolicitudRegistro.objects.filter(user__username="maria").count(), 2
         )
 
+    def test_reabrir_retira_la_membresia_y_el_velo_regresa(self):
+        """Reabrir corrige un veredicto: sin membresía, pendiente de nuevo,
+        y la persona vuelve detrás del velo (sin borrar su cuenta)."""
+        self.registrar_y_confirmar()
+        SolicitudRegistro.objects.get().aprobar()
+        self.client.force_login(User.objects.get(username="maria"))
+        self.assertEqual(self.client.get(reverse("core:home")).status_code, 200)
+
+        SolicitudRegistro.objects.get().reabrir()
+        solicitud = SolicitudRegistro.objects.get()
+        self.assertEqual(solicitud.estado, SolicitudRegistro.ESTADO_PENDIENTE)
+        self.assertIsNone(solicitud.veredicto_en)
+        self.assertFalse(
+            ProjectMembership.objects.filter(
+                user__username="maria", project=self.tenant
+            ).exists()
+        )
+        self.assertTrue(User.objects.get(username="maria").is_active)  # intacta
+
+        response = self.client.get(reverse("core:home"))
+        self.assertRedirects(response, reverse("accounts:en_revision"))
+
     def test_dos_pendientes_mismo_usuario_violan_unicidad(self):
         self.registrar_y_confirmar()
         duplicada = SolicitudRegistro(
