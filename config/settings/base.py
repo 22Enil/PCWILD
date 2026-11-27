@@ -39,6 +39,9 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Multi-tenant: resuelve el proyecto (inquilino) de cada request
     "apps.core.middleware.ProjectMiddleware",
+    # Velo del registro con puerta: solicitudes sin veredicto ven la
+    # pantalla en-revisión en lugar de cualquier otra página
+    "apps.core.middleware.PendingMembershipMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"

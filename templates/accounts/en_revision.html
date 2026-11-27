@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Solicitud en revisión — {{ project.name|default:"PCWILD" }}{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <div class="row justify-content-center">
+        <div class="col-md-6 col-lg-5">
+            <div class="card shadow-sm">
+                <div class="card-body p-4 text-center">
+
+                    {% if solicitud and solicitud.estado == "rechazada" %}
+                        <h2 class="fs-4 mb-3">Solicitud rechazada</h2>
+                        <p class="mb-2">
+                            Tu solicitud fue rechazada. Si crees que se trata de un error,
+                            contacta al administrador de tu dependencia.
+                        </p>
+                        <p class="text-body-secondary small mb-4">
+                            {{ solicitud.institucion }} · {{ solicitud.veredicto_en|date:"d/m/Y" }}
+                        </p>
+                    {% else %}
+                        <h2 class="fs-4 mb-3">Solicitud en revisión</h2>
+                        <p class="mb-2">
+                            Tu solicitud está siendo validada. Se te notificará
+                            si es aprobada o rechazada.
+                        </p>
+                        <p class="text-body-secondary small mb-4">
+                            {% if solicitud %}
+                                {{ solicitud.institucion }} · {{ solicitud.created_at|date:"d/m/Y" }}
+                            {% endif %}
+                        </p>
+                    {% endif %}
+
+                    <form method="post" action="{% url 'accounts:logout' %}">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-secondary">Cerrar sesión</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

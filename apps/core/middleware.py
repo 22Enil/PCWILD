@@ -9,6 +9,8 @@ Trasplantado de projectCWL con mejoras:
 """
 from django.conf import settings
 from django.core.cache import cache
+from django.shortcuts import redirect
+from django.urls import reverse
 
 from .models import Projects
 
@@ -48,3 +50,48 @@ class ProjectMiddleware:
         if Projects.objects.filter(domain__iexact=host).exists():
             return Projects.objects.filter(domain__iexact=host).first()
         return Projects.objects.filter(domain__iexact=identifier).first()
+
+
+class PendingMembershipMiddleware:
+    """El velo del registro con puerta (acta T4 2026-11-26).
+
+    Regla QUIRÚRGICA: solo cubre a usuarios autenticados SIN membresía en el
+    inquilino actual que SÍ tienen una solicitud de registro (pendiente o
+    rechazada) para él. Los usuarios anteriores al cambio —sin solicitud—
+    jamás se velan. Staff y superusers pasan siempre (gestionan veredictos).
+
+    El velo es la PRESENTACIÓN del estado: la frontera real es que la
+    membresía no existe, y ninguna vista del núcleo la concede sin ella.
+    """
+
+    RUTAS_EXENTAS = ("accounts:en_revision", "accounts:logout")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        estado = self._estado_de_velo(request)
+        if estado is not None:
+            return redirect(reverse("accounts:en_revision"))
+        return self.get_response(request)
+
+    def _estado_de_velo(self, request):
+        user = getattr(request, "user", None)
+        project = getattr(request, "project", None)
+        if user is None or project is None or not user.is_authenticated:
+            return None
+        if user.is_staff or user.is_superuser:
+            return None
+        path = request.path
+        if path.startswith(settings.STATIC_URL) or path.startswith(
+            settings.MEDIA_URL
+        ):
+            return None
+        if path in {reverse(name) for name in self.RUTAS_EXENTAS}:
+            return None
+        if project.memberships.filter(user=user).exists():
+            return None
+        solicitud = user.solicitudes_registro.filter(project=project).first()
+        if solicitud is None:
+            return None
+        return solicitud.estado

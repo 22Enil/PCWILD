@@ -3,6 +3,11 @@
 - mensajes genéricos (no revelan si el usuario existe),
 - bloqueo por nombre de usuario aunque rote la IP,
 - registro con los validadores reales de contraseña de Django.
+
+Registro con puerta (acta T4 2026-11-26): el correo pasa a ser OBLIGATORIO,
+ÚNICO y verificado — es el detector de identidad ("una cuenta, membresías
+por dependencia"). La institución y el texto de intención son la materia
+prima del veredicto del owner.
 """
 from django import forms
 from django.contrib.auth import authenticate, get_user_model
@@ -38,6 +43,18 @@ class LoginForm(forms.Form):
 
         self.user = authenticate(self.request, username=username, password=password)
         if self.user is None:
+            # Cuenta correcta pero sin activar: mensaje útil SIN contar como
+            # intento fallido (una persona legítima no debe bloquearse sola).
+            candidato = User.objects.filter(username=username).first()
+            if (
+                candidato is not None
+                and not candidato.is_active
+                and candidato.check_password(password)
+            ):
+                raise forms.ValidationError(
+                    "Tu cuenta aún no está activada. Abre el enlace que te "
+                    "enviamos por correo para confirmar tu dirección."
+                )
             if attempt is None:
                 attempt = LoginAttempt(username_key=username.lower())
             attempt.user = User.objects.filter(username=username).first()
@@ -50,22 +67,41 @@ class LoginForm(forms.Form):
         return cleaned_data
 
     def _client_ip(self):
-        if self.request is None:
-            return None
-        return self.request.META.get("REMOTE_ADDR")
+        request = self.request
+        return request.META.get("REMOTE_ADDR") if request else None
 
 
 class RegisterForm(forms.Form):
     username = forms.CharField(label="Usuario", max_length=150)
-    email = forms.EmailField(label="Correo electrónico", required=False)
+    email = forms.EmailField(label="Correo electrónico")
+    institucion = forms.CharField(label="Institución", max_length=150)
+    texto_intencion = forms.CharField(
+        label="¿Para qué usarás la plataforma?",
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
     password1 = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
-    password2 = forms.CharField(label="Repite la contraseña", widget=forms.PasswordInput)
+    password2 = forms.CharField(
+        label="Repite la contraseña", widget=forms.PasswordInput
+    )
 
     def clean_username(self):
         username = self.cleaned_data["username"]
         if User.objects.filter(username__iexact=username).exists():
             raise forms.ValidationError("El nombre de usuario ya está en uso.")
         return username
+
+    def clean_email(self):
+        """El correo es el detector de identidad: si ya existe una cuenta,
+        se le dice explícitamente que INICIE SESIÓN en vez de registrar otra
+        (jamás se crean cuentas duplicadas del mismo correo)."""
+        email = self.cleaned_data["email"].lower()
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError(
+                "Ya existe una cuenta con este correo. Inicia sesión con "
+                "tus credenciales de siempre y, si es necesario, "
+                "solicita acceso a esta dependencia."
+            )
+        return email
 
     def clean(self):
         cleaned_data = super().clean()
@@ -91,6 +127,6 @@ class RegisterForm(forms.Form):
     def save(self):
         return User.objects.create_user(
             username=self.cleaned_data["username"],
-            email=self.cleaned_data.get("email", ""),
+            email=self.cleaned_data["email"],
             password=self.cleaned_data["password1"],
         )
