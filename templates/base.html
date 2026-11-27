@@ -35,6 +35,7 @@
 <body data-theme="{{ project.theme|default:'light' }}"
       class="d-flex flex-column min-vh-100 {% block body_class %}inner-page{% endblock %}">
 
+{% block navbar %}
 <header>
     <nav class="navbar navbar-expand-lg">
         <div class="container">
@@ -97,6 +98,7 @@
         </div>
     </nav>
 </header>
+{% endblock navbar %}
 
 <main class="flex-grow-1 {% block main_class %}{% endblock %}">
     {% if messages %}

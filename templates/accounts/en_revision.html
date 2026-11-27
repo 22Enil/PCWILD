@@ -2,6 +2,24 @@
 
 {% block title %}Solicitud en revisión — {{ project.name|default:"PCWILD" }}{% endblock %}
 
+{% block navbar %}
+<header>
+    <nav class="navbar navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand d-flex align-items-center fw-bold" href="{% url 'core:home' %}">
+                {{ project.name|default:"PCWILD" }}
+            </a>
+            <form method="post" action="{% url 'accounts:logout' %}" class="ms-auto">
+                {% csrf_token %}
+                <button type="submit" class="nav-link border-0 bg-transparent text-danger">
+                    <i class="bi bi-box-arrow-right"></i> Salir
+                </button>
+            </form>
+        </div>
+    </nav>
+</header>
+{% endblock navbar %}
+
 {% block content %}
 <div class="container mt-5">
     <div class="row justify-content-center">
@@ -30,11 +48,6 @@
                             {% endif %}
                         </p>
                     {% endif %}
-
-                    <form method="post" action="{% url 'accounts:logout' %}">
-                        {% csrf_token %}
-                        <button type="submit" class="btn btn-outline-secondary">Cerrar sesión</button>
-                    </form>
                 </div>
             </div>
         </div>

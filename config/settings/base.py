@@ -91,6 +91,9 @@ USE_TZ = True
 
 LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "core:home"
+# Al cerrar sesión se regresa a la landing: la plantilla de default de
+# LogoutView es la de "Sesión terminada" del admin, que confunde.
+LOGOUT_REDIRECT_URL = "core:home"
 
 # Archivos estáticos y media
 STATIC_URL = "static/"

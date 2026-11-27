@@ -276,9 +276,9 @@ class VeloTests(RegisterBase):
         self.registrar_y_confirmar()
         self.client.get(reverse("core:home"))  # dentro y velado
         response = self.client.post(reverse("accounts:logout"))
-        # Sin LOGOUT_REDIRECT_URL, LogoutView responde 200 con la plantilla
-        # de sesión cerrada — lo importante es que la sesión TERMINÓ.
-        self.assertEqual(response.status_code, 200)
+        # LOGOUT_REDIRECT_URL: el logout termina en la LANDING, no en la
+        # plantilla "Sesión terminada" del admin.
+        self.assertRedirects(response, reverse("core:home"))
         self.assertNotIn("_auth_user_id", self.client.session)
         # La landing es pública: el anónimo la ve de nuevo (sin velo).
         response = self.client.get(reverse("core:home"))
