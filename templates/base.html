@@ -31,23 +31,15 @@
         });
     </script>
     <style>
-        /* Velo del registro con puerta: la página real se ve tras el cristal
-           (hero + capa translúcida) y la capa BLOQUEA los clics. El candado
-           real sigue siendo el servidor (membresías). */
-        .velo-fondo {
-            position: fixed;
-            inset: 0;
-            z-index: 2000;
-            background-image: linear-gradient(160deg, #1c2b23, #0f1411);
-            background-position: center;
-            background-size: cover;
-            filter: blur(2px);
-        }
+        /* Velo del registro con puerta — ETAPA 1 (Enil): cristal SIN hero.
+           Una capa translúcida oscurece la página real y BLOQUEA los clics;
+           la tarjeta usa su estilo normal de tema (legible en claro/oscuro).
+           El candado real sigue siendo el servidor (membresías). */
         .velo-capa {
             position: fixed;
             inset: 0;
             z-index: 2001;
-            background: rgba(15, 20, 16, 0.45);
+            background: rgba(15, 20, 16, 0.55);
         }
         .velo-tarjeta {
             position: fixed;
@@ -61,7 +53,6 @@
         .velo-tarjeta .card {
             max-width: 380px;
             width: 100%;
-            background: rgba(var(--bs-body-bg-rgb, 255, 255, 255), 0.94);
         }
     </style>
     {% block extra_head %}{% endblock %}
@@ -161,8 +152,6 @@
 {% block scripts %}{% endblock %}
 
 {% if velo %}
-    <div class="velo-fondo" aria-hidden="true"
-         {% if velo.hero_url %}style="background-image: url('{{ velo.hero_url }}');"{% endif %}></div>
     <div class="velo-capa" aria-hidden="true"></div>
     <div class="velo-tarjeta" role="dialog" aria-label="Estado de tu solicitud">
         <div class="card shadow-sm">
