@@ -58,6 +58,28 @@ class ProjectMemberRequiredMixin(LoginRequiredMixin):
         return super().dispatch(request, *args, **kwargs)
 
 
+class MiembroOVeladoRequiredMixin(LoginRequiredMixin):
+    """Como ProjectMemberRequiredMixin, pero el usuario VELADO (solicitud
+    sin veredicto) también pasa: verá "Mis proyectos" (su lista, vacía)
+    detrás de la capa del velo. El candado real no cambia: el queryset solo
+    lista SUS proyectos/accesos, y el resto del sitio exige membresía.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+
+        if getattr(request, "velo_estado", None):
+            request.membership = None
+            return super().dispatch(request, *args, **kwargs)
+
+        membership = _get_membership(request)
+        if membership is None:
+            raise PermissionDenied("Sin acceso a este proyecto")
+        request.membership = membership
+        return super().dispatch(request, *args, **kwargs)
+
+
 def project_member_required(roles=None):
     """Decorador para vistas funcionales; mismo contrato que el mixin."""
 
