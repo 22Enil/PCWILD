@@ -1,0 +1,24 @@
+{% extends "admin/change_form.html" %}
+
+{% block after_field_sets %}
+<div class="submit-row" style="display: flex; gap: 8px; align-items: center; margin-top: 8px;">
+    {% if original.estado == "pendiente" %}
+        <button type="submit"
+                formaction="{% url 'admin:accounts_solicitudregistro_aprobar' original.pk %}"
+                class="default" style="background: #198754; border-color: #198754;">
+            ✓ Aprobar solicitud
+        </button>
+        <button type="submit"
+                formaction="{% url 'admin:accounts_solicitudregistro_rechazar' original.pk %}"
+                class="button" style="background: #b02a37; color: #fff; border-color: #b02a37;">
+            ✗ Rechazar
+        </button>
+    {% else %}
+        <button type="submit"
+                formaction="{% url 'admin:accounts_solicitudregistro_reabrir' original.pk %}"
+                class="button">
+            ↺ Reabrir (volver a pendiente)
+        </button>
+    {% endif %}
+</div>
+{% endblock %}

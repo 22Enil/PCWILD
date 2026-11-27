@@ -1,4 +1,8 @@
+from urllib.parse import unquote
+
 from django.contrib import admin, messages
+from django.http import HttpResponseRedirect
+from django.urls import path
 
 from .models import LoginAttempt, Profile, SolicitudRegistro, UserType
 
@@ -42,6 +46,87 @@ class SolicitudRegistroAdmin(admin.ModelAdmin):
     list_filter = ("estado", "project")
     search_fields = ("user__username", "user__email", "institucion")
     actions = ("aprobar_solicitudes", "rechazar_solicitudes", "reabrir_solicitudes")
+
+    # -- Botones de veredicto en el DETALLE (misma única puerta) ----------
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom = [
+            path(
+                "<path:object_id>/aprobar/",
+                self.admin_site.admin_view(self.aprobar_vista),
+                name="accounts_solicitudregistro_aprobar",
+            ),
+            path(
+                "<path:object_id>/rechazar/",
+                self.admin_site.admin_view(self.rechazar_vista),
+                name="accounts_solicitudregistro_rechazar",
+            ),
+            path(
+                "<path:object_id>/reabrir/",
+                self.admin_site.admin_view(self.reabrir_vista),
+                name="accounts_solicitudregistro_reabrir",
+            ),
+        ]
+        return custom + urls
+
+    def _desde_el_detalle(self, request, object_id, accion):
+        """Ejecuta el veredicto pedido por el botón del detalle — la misma
+        única puerta de las Acciones (métodos del modelo), nunca a mano."""
+        solicitud = self.get_object(request, unquote(object_id))
+        if solicitud is None:
+            self.message_user(request, "La solicitud no existe.", messages.ERROR)
+            return HttpResponseRedirect("../../../")
+
+        if request.method != "POST":
+            return HttpResponseRedirect("../")
+
+        if (
+            accion == "aprobar"
+            and solicitud.estado == SolicitudRegistro.ESTADO_PENDIENTE
+        ):
+            solicitud.aprobar()
+            self.message_user(
+                request,
+                "Solicitud aprobada: membresía creada, cuenta activada y correo de veredicto enviado.",
+                messages.SUCCESS,
+            )
+        elif (
+            accion == "rechazar"
+            and solicitud.estado == SolicitudRegistro.ESTADO_PENDIENTE
+        ):
+            solicitud.rechazar()
+            self.message_user(
+                request,
+                "Solicitud rechazada: correo de veredicto enviado.",
+                messages.SUCCESS,
+            )
+        elif (
+            accion == "reabrir"
+            and solicitud.estado != SolicitudRegistro.ESTADO_PENDIENTE
+        ):
+            solicitud.reabrir()
+            self.message_user(
+                request,
+                "Solicitud reabierta: sin membresía y pendiente de nuevo.",
+                messages.SUCCESS,
+            )
+        else:
+            self.message_user(
+                request,
+                "Esa acción no aplica al estado actual de la solicitud.",
+                messages.WARNING,
+            )
+        return HttpResponseRedirect("../")
+
+    def aprobar_vista(self, request, object_id):
+        return self._desde_el_detalle(request, object_id, "aprobar")
+
+    def rechazar_vista(self, request, object_id):
+        return self._desde_el_detalle(request, object_id, "rechazar")
+
+    def reabrir_vista(self, request, object_id):
+        return self._desde_el_detalle(request, object_id, "reabrir")
 
     @admin.action(description="Aprobar solicitudes seleccionadas")
     def aprobar_solicitudes(self, request, queryset):

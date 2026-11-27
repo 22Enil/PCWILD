@@ -531,3 +531,85 @@ class VeredictoTests(RegisterBase):
                 user__username="maria", project=self.tenant
             ).exists()
         )
+
+
+class AdminDetalleTests(RegisterBase):
+    """Los botones de veredicto del DETALLE usan la misma única puerta."""
+
+    def setUp(self):
+        super().setUp()
+        self.root = User.objects.create_superuser(
+            "root", "root@pcwild.mx", CLAVE
+        )
+        self.client.force_login(self.root)
+        self.pk = None
+
+    def solicitud(self):
+        return SolicitudRegistro.objects.get(pk=self.pk)
+
+    def test_el_detalle_muestra_botones_segun_el_estado(self):
+        self.registrar()
+        self.pk = SolicitudRegistro.objects.get().pk
+        response = self.client.get(
+            reverse("admin:accounts_solicitudregistro_change", args=[self.pk])
+        )
+        self.assertContains(response, "Aprobar solicitud")
+        self.assertContains(response, "Rechazar")
+
+    def test_boton_aprobar_del_detalle_hace_el_ciclo_completo(self):
+        self.registrar()
+        self.pk = SolicitudRegistro.objects.get().pk
+        response = self.client.post(
+            reverse("admin:accounts_solicitudregistro_aprobar", args=[self.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.solicitud().estado, SolicitudRegistro.ESTADO_APROBADA)
+        self.assertTrue(
+            ProjectMembership.objects.filter(
+                user__username="maria", project=self.tenant
+            ).exists()
+        )
+        self.assertTrue(User.objects.get(username="maria").is_active)
+        # Con veredicto, el detalle ofrece Reabrir (no Aprobar de nuevo)
+        response = self.client.get(
+            reverse("admin:accounts_solicitudregistro_change", args=[self.pk])
+        )
+        self.assertContains(response, "Reabrir")
+        self.assertNotContains(response, "Aprobar solicitud")
+
+    def test_boton_rechazar_y_reabrir_del_detalle(self):
+        self.registrar()
+        self.pk = SolicitudRegistro.objects.get().pk
+        self.client.post(
+            reverse("admin:accounts_solicitudregistro_rechazar", args=[self.pk])
+        )
+        self.assertEqual(self.solicitud().estado, SolicitudRegistro.ESTADO_RECHAZADA)
+
+        self.client.post(
+            reverse("admin:accounts_solicitudregistro_reabrir", args=[self.pk])
+        )
+        self.assertEqual(self.solicitud().estado, SolicitudRegistro.ESTADO_PENDIENTE)
+        self.assertFalse(
+            ProjectMembership.objects.filter(
+                user__username="maria", project=self.tenant
+            ).exists()
+        )
+
+    def test_boton_que_no_aplica_al_estado_no_hace_nada(self):
+        """Aprobar dos veces: la segunda queda en aviso, sin doble membresía."""
+        self.registrar()
+        self.pk = SolicitudRegistro.objects.get().pk
+        self.client.post(
+            reverse("admin:accounts_solicitudregistro_aprobar", args=[self.pk])
+        )
+        response = self.client.post(
+            reverse("admin:accounts_solicitudregistro_aprobar", args=[self.pk]),
+            follow=True,
+        )
+        self.assertContains(response, "no aplica al estado actual")
+        self.assertEqual(
+            ProjectMembership.objects.filter(
+                user__username="maria", project=self.tenant
+            ).count(),
+            1,
+        )
