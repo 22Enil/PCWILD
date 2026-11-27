@@ -9,6 +9,8 @@ Trasplantado de projectCWL con mejoras:
 """
 from django.conf import settings
 from django.core.cache import cache
+from django.shortcuts import redirect
+from django.urls import reverse
 
 from apps.accounts.models import SolicitudRegistro
 
@@ -55,22 +57,24 @@ class ProjectMiddleware:
 class PendingMembershipMiddleware:
     """El velo del registro con puerta (acta T4 2026-11-26).
 
-    Regla QUIRÚRGICA: solo marca a usuarios autenticados SIN membresía en el
+    Regla QUIRÚRGICA: solo cubre a usuarios autenticados SIN membresía en el
     inquilino actual que SÍ tienen una solicitud de registro (pendiente o
     rechazada) para él. Los usuarios anteriores al cambio —sin solicitud—
     jamás se velan. Staff y superusers pasan siempre (gestionan veredictos).
 
-    Desde la vuelta del "velo vivo" (Enil, 2026-11-27) NO redirige: deja en
-    `request.velo_estado` el estado para que la capa de base.html se dibuje
-    sobre la página real. La frontera de seguridad sigue siendo el servidor:
-    las vistas privadas exigen membresía que el pendiente no tiene.
+    El velo es la PRESENTACIÓN del estado: la frontera real es que la
+    membresía no existe, y ninguna vista del núcleo la concede sin ella.
     """
+
+    RUTAS_EXENTAS = ("accounts:en_revision", "accounts:logout")
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        request.velo_estado = self._estado_de_velo(request)
+        estado = self._estado_de_velo(request)
+        if estado is not None:
+            return redirect(reverse("accounts:en_revision"))
         return self.get_response(request)
 
     def _estado_de_velo(self, request):
@@ -79,6 +83,13 @@ class PendingMembershipMiddleware:
         if user is None or project is None or not user.is_authenticated:
             return None
         if user.is_staff or user.is_superuser:
+            return None
+        path = request.path
+        if path.startswith(settings.STATIC_URL) or path.startswith(
+            settings.MEDIA_URL
+        ):
+            return None
+        if path in {reverse(name) for name in self.RUTAS_EXENTAS}:
             return None
         if project.memberships.filter(user=user).exists():
             return None
