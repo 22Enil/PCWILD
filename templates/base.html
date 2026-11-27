@@ -31,10 +31,19 @@
         });
     </script>
     <style>
-        /* Velo del registro con puerta — ETAPA 1 (Enil): cristal SIN hero.
-           Una capa translúcida oscurece la página real y BLOQUEA los clics;
-           la tarjeta usa su estilo normal de tema (legible en claro/oscuro).
-           El candado real sigue siendo el servidor (membresías). */
+        /* Velo del registro con puerta (Enil). Etapa 1: cristal que
+           oscurece la página real y BLOQUEA los clics; tarjeta con estilo
+           normal de tema (legible en claro/oscuro). Etapa 2: capa de hero
+           SOLO en Mis proyectos — sin blur, presencia contenida, debajo
+           del cristal y retirable sola. El candado real es el servidor. */
+        .velo-hero {
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+            background-position: center;
+            background-size: cover;
+            opacity: 0.35;
+        }
         .velo-capa {
             position: fixed;
             inset: 0;
@@ -152,6 +161,10 @@
 {% block scripts %}{% endblock %}
 
 {% if velo %}
+    {% if velo.hero_url %}
+        <div class="velo-hero" aria-hidden="true"
+             style="background-image: url('{{ velo.hero_url }}');"></div>
+    {% endif %}
     <div class="velo-capa" aria-hidden="true"></div>
     <div class="velo-tarjeta" role="dialog" aria-label="Estado de tu solicitud">
         <div class="card shadow-sm">
