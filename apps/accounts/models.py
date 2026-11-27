@@ -124,6 +124,12 @@ class SolicitudRegistro(models.Model):
     )
     institucion = models.CharField(max_length=150)
     texto_intencion = models.TextField()
+    # Instantánea del formulario (la puerta que exige los datos es el
+    # wizard, no el modelo): blank=True para filas previas y re-solicitudes.
+    pais = models.CharField(max_length=100, default="", blank=True)
+    ciudad = models.CharField(max_length=100, default="", blank=True)
+    direccion_institucion = models.CharField(max_length=255, default="", blank=True)
+    codigo_postal = models.CharField(max_length=10, default="", blank=True)
     veredicto_en = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

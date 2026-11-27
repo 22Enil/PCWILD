@@ -36,13 +36,17 @@ class SolicitudRegistroAdmin(admin.ModelAdmin):
     readonly_fields = (
         "user",
         "project",
+        "pais",
+        "ciudad",
         "institucion",
+        "direccion_institucion",
+        "codigo_postal",
         "texto_intencion",
         "estado",
         "created_at",
         "veredicto_en",
     )
-    list_display = ("user", "project", "institucion", "estado", "created_at", "veredicto_en")
+    list_display = ("user", "project", "institucion", "ciudad", "estado", "created_at", "veredicto_en")
     list_filter = ("estado", "project")
     search_fields = ("user__username", "user__email", "institucion")
     actions = ("aprobar_solicitudes", "rechazar_solicitudes", "reabrir_solicitudes")

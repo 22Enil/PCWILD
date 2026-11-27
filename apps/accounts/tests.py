@@ -117,19 +117,28 @@ class RegisterBase(TestCase):
     def url_paso(self, n):
         return reverse("accounts:register-paso", args=[n])
 
-    def paso1(self, username="maria", email="maria@biologia.unam.mx"):
+    def paso1(self, username="maria", email="maria@biologia.unam.mx",
+              pais="México", ciudad="Morelia"):
         return self.client.post(
-            self.url, {"username": username, "email": email}
+            self.url,
+            {"username": username, "email": email, "pais": pais, "ciudad": ciudad},
         )
 
     def paso2(
         self,
         institucion=INSTITUCION,
         intencion=INTENCION,
+        direccion="Av. Universidad 1200, Ciudad Universitaria",
+        cp="58040",
     ):
         return self.client.post(
             self.url_paso(2),
-            {"institucion": institucion, "texto_intencion": intencion},
+            {
+                "institucion": institucion,
+                "direccion_institucion": direccion,
+                "codigo_postal": cp,
+                "texto_intencion": intencion,
+            },
         )
 
     def paso3(self, password=CLAVE, password2=None):
@@ -160,6 +169,9 @@ class RegisterTests(RegisterBase):
         solicitud = user.solicitudes_registro.get()
         self.assertEqual(solicitud.estado, SolicitudRegistro.ESTADO_PENDIENTE)
         self.assertEqual(solicitud.project, self.tenant)
+        self.assertEqual(solicitud.pais, "México")
+        self.assertEqual(solicitud.ciudad, "Morelia")
+        self.assertEqual(solicitud.codigo_postal, "58040")
         # La contraseña jamás quedó en la sesión
         self.assertNotIn("registro_wizard", self.client.session)
 
@@ -172,6 +184,8 @@ class RegisterTests(RegisterBase):
         self.assertEqual(aviso.to, ["owner@pcwild.mx"])
         self.assertIn("maria", aviso.body)
         self.assertIn(INSTITUCION, aviso.body)
+        self.assertIn("México / Morelia", aviso.body)
+        self.assertIn("58040", aviso.body)
 
     def test_registro_sin_owner_en_el_inquilino_envia_solo_confirmacion(self):
         ProjectMembership.objects.filter(user=self.owner).delete()
@@ -200,9 +214,16 @@ class RegisterTests(RegisterBase):
         self.assertContains(response, "ya está en uso")
         self.assertFalse(SolicitudRegistro.objects.exists())
 
-    def test_paso_2_requiere_institucion_e_intencion(self):
+    def test_paso_1_requiere_pais_y_ciudad(self):
+        response = self.paso1(pais="", ciudad="")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("registro_wizard", self.client.session)
+
+    def test_paso_2_requiere_institucion_direccion_cp_e_intencion(self):
+        """Los cuatro campos del paso 2 son obligatorios (acuerdo Enil:
+        la dirección institucional se encuentra en internet en segundos)."""
         self.paso1()
-        response = self.paso2(institucion="", intencion="")
+        response = self.paso2(direccion="", cp="")
         self.assertEqual(response.status_code, 200)
         self.assertFalse(User.objects.filter(username="maria").exists())
         self.assertFalse(SolicitudRegistro.objects.exists())

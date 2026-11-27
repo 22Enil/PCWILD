@@ -93,6 +93,16 @@ class RegistroPaso1Form(RegistroPasoForm):
 
     username = forms.CharField(label="Usuario", max_length=150)
     email = forms.EmailField(label="Correo electrónico")
+    pais = forms.CharField(
+        label="País",
+        max_length=100,
+        help_text="País donde resides.",
+    )
+    ciudad = forms.CharField(
+        label="Ciudad",
+        max_length=100,
+        help_text="Ciudad donde resides.",
+    )
 
     def clean_username(self):
         username = self.cleaned_data["username"]
@@ -120,6 +130,15 @@ class RegistroPaso2Form(RegistroPasoForm):
     step_title = "Tu institución"
 
     institucion = forms.CharField(label="Institución", max_length=150)
+    direccion_institucion = forms.CharField(
+        label="Dirección de la institución",
+        max_length=255,
+        help_text="La encuentras en la página web de tu institución.",
+    )
+    codigo_postal = forms.CharField(
+        label="Código postal",
+        max_length=10,
+    )
     texto_intencion = forms.CharField(
         label="¿Para qué usarás la plataforma?",
         widget=forms.Textarea(attrs={"rows": 4}),

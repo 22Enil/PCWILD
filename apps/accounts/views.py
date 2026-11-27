@@ -161,6 +161,10 @@ class RegistroWizardView(View):
                 project=project,
                 institucion=paso2.get("institucion", ""),
                 texto_intencion=paso2.get("texto_intencion", ""),
+                pais=paso1.get("pais", ""),
+                ciudad=paso1.get("ciudad", ""),
+                direccion_institucion=paso2.get("direccion_institucion", ""),
+                codigo_postal=paso2.get("codigo_postal", ""),
             )
             correo_confirmacion(user, request)
             correo_aviso_owner(solicitud, request)
