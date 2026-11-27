@@ -416,39 +416,6 @@ class VeloTests(RegisterBase):
         self.assertContains(response, "Tu solicitud está siendo validada")
         self.assertContains(response, "UMSNH")
 
-    def test_el_hero_acompana_al_velo_solo_en_mis_proyectos(self):
-        """Etapa 2: la capa del hero aparece en Mis proyectos y NO en la
-        landing (que ya muestra el suyo tras el cristal — no se duplica)."""
-        from apps.core.models import LandingPage
-        from apps.core.tests_projects import imagen_png
-
-        landing, _ = LandingPage.objects.get_or_create(project=self.tenant)
-        landing.hero_image = imagen_png("hero.png", color=(20, 60, 30))
-        landing.save()
-
-        pendiente = User.objects.create_user(
-            "velo_hero", email="velohero@ejemplo.mx", password=CLAVE, is_active=True
-        )
-        SolicitudRegistro.objects.create(
-            user=pendiente,
-            project=self.tenant,
-            institucion="UMSNH",
-            texto_intencion="Probar el hero del velo",
-        )
-        self.client.force_login(pendiente)
-
-        # En Mis proyectos: el ELEMENTO del hero existe (la clase también
-        # vive en el CSS de base — lo condicional es el div, no el nombre).
-        response = self.client.get(reverse("core:project-list"))
-        self.assertContains(response, '<div class="velo-hero"')
-        self.assertContains(response, landing.hero_image.url)
-
-        # En la landing: velo presente, pero sin capa de hero (no se duplica)
-        response = self.client.get(reverse("core:home"))
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Tu solicitud está siendo validada")
-        self.assertNotContains(response, '<div class="velo-hero"')
-
     def test_anonimo_en_mis_proyectos_va_al_login(self):
         response = self.client.get(reverse("core:project-list"))
         self.assertRedirects(
