@@ -12,6 +12,8 @@ from django.core.cache import cache
 from django.shortcuts import redirect
 from django.urls import reverse
 
+from apps.accounts.models import SolicitudRegistro
+
 from .models import Projects
 
 CACHE_TIMEOUT = 3600  # 1 hora
@@ -92,6 +94,9 @@ class PendingMembershipMiddleware:
         if project.memberships.filter(user=user).exists():
             return None
         solicitud = user.solicitudes_registro.filter(project=project).first()
-        if solicitud is None:
+        if solicitud is None or solicitud.estado == SolicitudRegistro.ESTADO_APROBADA:
+            # Sin solicitud → usuario anterior al cambio: jamás se vela.
+            # Aprobada sin membresía (editada a mano, sin correr la Acción)
+            # tampoco: a una persona aprobada no se le dice "siendo validada".
             return None
         return solicitud.estado

@@ -25,6 +25,19 @@ class LoginAttemptAdmin(admin.ModelAdmin):
 
 @admin.register(SolicitudRegistro)
 class SolicitudRegistroAdmin(admin.ModelAdmin):
+    # El registro es un DOCUMENTO: se consulta, no se edita a mano. El
+    # veredicto (membresía + activación + correo) SOLO se emite con las
+    # Acciones — editar "estado" a mano deja la solicitud aprobada SIN
+    # membresía (lección de la prueba real de Enil con 1prueba, 2026-11-27).
+    readonly_fields = (
+        "user",
+        "project",
+        "institucion",
+        "texto_intencion",
+        "estado",
+        "created_at",
+        "veredicto_en",
+    )
     list_display = ("user", "project", "institucion", "estado", "created_at", "veredicto_en")
     list_filter = ("estado", "project")
     search_fields = ("user__username", "user__email", "institucion")

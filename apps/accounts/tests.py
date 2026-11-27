@@ -354,6 +354,26 @@ class VeloTests(RegisterBase):
         response = self.client.get(reverse("core:home"))
         self.assertEqual(response.status_code, 200)
 
+    def test_aprobada_sin_membresia_no_se_vela(self):
+        """Lección de la prueba real de Enil (1prueba, 2026-11-27): si el
+        estado quedó 'aprobada' sin correr la Acción (sin membresía), a esa
+        persona NO se le muestra el velo — no se le dice "siendo validada"
+        a quien ya fue aprobada."""
+        aprobado = User.objects.create_user(
+            "aprobado_a_mano", password=CLAVE, is_active=True
+        )
+        SolicitudRegistro.objects.create(
+            user=aprobado,
+            project=self.tenant,
+            institucion="X",
+            texto_intencion="Y",
+            estado=SolicitudRegistro.ESTADO_APROBADA,
+        )
+        self.client.force_login(aprobado)
+        response = self.client.get(reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Tu solicitud está siendo validada")
+
     def test_logout_funciona_desde_el_velo(self):
         self.registrar_y_confirmar()
         self.client.get(reverse("core:home"))  # dentro y velado
