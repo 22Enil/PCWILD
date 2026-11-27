@@ -279,7 +279,8 @@ class RegisterTests(RegisterBase):
         self.assertNotIn("registro_wizard", self.client.session)
 
     def test_con_solicitud_pendiente_el_registro_lleva_al_velo(self):
-        """Quien ya tiene solicitud pendiente no empieza otra: al velo."""
+        """Quien ya tiene solicitud pendiente no empieza otra: a Mis
+        proyectos (velado)."""
         pendiente = User.objects.create_user(
             "velo2", email="velo2@ejemplo.mx", password=CLAVE, is_active=True
         )
@@ -291,7 +292,7 @@ class RegisterTests(RegisterBase):
         )
         self.client.force_login(pendiente)
         response = self.client.get(self.url)
-        self.assertRedirects(response, reverse("accounts:en_revision"))
+        self.assertRedirects(response, reverse("core:project-list"))
 
     def test_form_paso1_rechaza_email_sin_formato(self):
         form = RegistroPaso1Form(data={"username": "x", "email": "no-es-correo"})
@@ -314,22 +315,24 @@ class ConfirmacionTests(RegisterBase):
         ).group(0)
         return enlace.split("testserver", 1)[1]
 
-    def test_confirmar_activa_la_cuenta_y_entra_al_velo(self):
+    def test_confirmar_activa_y_lleva_a_mis_proyectos_velada(self):
         ruta = self.registrar()
         response = self.client.get(ruta)
-        # El destino (home) a su vez redirige al velo: no se exige 200 allí.
-        self.assertRedirects(
-            response, reverse("core:home"), fetch_redirect_response=False
-        )
+        # Confirmar lleva DIRECTO a Mis proyectos (la página real), que
+        # renderiza detrás de la capa del velo.
+        self.assertRedirects(response, reverse("core:project-list"))
         self.assertTrue(User.objects.get(username="maria").is_active)
 
-        # Ya está dentro, pero el velo la retiene: cualquier página lleva
-        # a la pantalla en-revisión con el texto acordado.
-        response = self.client.get(reverse("core:home"))
-        self.assertRedirects(response, reverse("accounts:en_revision"))
-        response = self.client.get(reverse("accounts:en_revision"))
+        response = self.client.get(reverse("core:project-list"))
+        self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Tu solicitud está siendo validada")
         self.assertContains(response, INSTITUCION)
+        self.assertContains(response, "velo-tarjeta")  # la capa existe
+
+        # La capa vive en base.html: cualquier página se ve velada.
+        response = self.client.get(reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tu solicitud está siendo validada")
 
     def test_confirmacion_token_invalido_no_activa_ni_entra(self):
         ruta_valida = self.registrar()
@@ -395,9 +398,41 @@ class VeloTests(RegisterBase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Tu solicitud está siendo validada")
 
+    def test_pendiente_ve_mis_proyectos_velada(self):
+        """La vista real ("Mis proyectos", su lista vacía) se sirve detrás
+        de la capa que bloquea clics — el candado sigue siendo el servidor."""
+        pendiente = User.objects.create_user(
+            "velo_mp", email="velomp@ejemplo.mx", password=CLAVE, is_active=True
+        )
+        SolicitudRegistro.objects.create(
+            user=pendiente,
+            project=self.tenant,
+            institucion="UMSNH",
+            texto_intencion="Probar el velo vivo",
+        )
+        self.client.force_login(pendiente)
+        response = self.client.get(reverse("core:project-list"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tu solicitud está siendo validada")
+        self.assertContains(response, "UMSNH")
+
+    def test_anonimo_en_mis_proyectos_va_al_login(self):
+        response = self.client.get(reverse("core:project-list"))
+        self.assertRedirects(
+            response, reverse("accounts:login") + "?next=/proyectos/"
+        )
+
+    def test_sin_membresia_ni_solicitud_no_ve_mis_proyectos(self):
+        """Un usuario cualquiera (sin membresía NI solicitud) sigue sin
+        entrar a Mis proyectos: la puerta para el velado no abre la general."""
+        cualquiera = User.objects.create_user("cualquiera", password=CLAVE)
+        self.client.force_login(cualquiera)
+        response = self.client.get(reverse("core:project-list"))
+        self.assertEqual(response.status_code, 403)
+
     def test_logout_funciona_desde_el_velo(self):
         self.registrar_y_confirmar()
-        self.client.get(reverse("core:home"))  # dentro y velado
+        self.client.get(reverse("core:project-list"))  # dentro y velado
         response = self.client.post(reverse("accounts:logout"))
         # LOGOUT_REDIRECT_URL: el logout termina en la LANDING, no en la
         # plantilla "Sesión terminada" del admin.
@@ -416,6 +451,12 @@ class VeloTests(RegisterBase):
         self.client.force_login(miembro)
         response = self.client.get(reverse("core:home"))
         self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, "Tu solicitud está siendo validada")
+        response = self.client.get(reverse("core:project-list"))
+        self.assertEqual(response.status_code, 200)
+        # Sin tarjeta del velo (el CSS de la capa vive siempre en base.html:
+        # lo que no debe existir es la tarjeta, no la clase).
+        self.assertNotContains(response, "Solicitud en revisión")
 
 
 class VeredictoTests(RegisterBase):
@@ -488,8 +529,9 @@ class VeredictoTests(RegisterBase):
 
         self.client.force_login(User.objects.get(username="maria"))
         response = self.client.get(reverse("core:home"))
-        self.assertRedirects(response, reverse("accounts:en_revision"))
-        response = self.client.get(reverse("accounts:en_revision"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tu solicitud fue rechazada")
+        response = self.client.get(reverse("core:project-list"))
         self.assertContains(response, "Tu solicitud fue rechazada")
 
     def test_tras_rechazo_puede_volver_a_solicitar(self):
@@ -528,7 +570,8 @@ class VeredictoTests(RegisterBase):
         self.assertTrue(User.objects.get(username="maria").is_active)  # intacta
 
         response = self.client.get(reverse("core:home"))
-        self.assertRedirects(response, reverse("accounts:en_revision"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tu solicitud está siendo validada")
 
     def test_dos_pendientes_mismo_usuario_violan_unicidad(self):
         self.registrar_y_confirmar()

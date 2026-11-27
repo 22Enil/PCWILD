@@ -8,7 +8,7 @@ from django.db import transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.utils.http import urlsafe_base64_decode
-from django.views.generic import FormView, TemplateView, View
+from django.views.generic import FormView, View
 
 from .correo import correo_aviso_owner, correo_confirmacion
 from .forms import (
@@ -75,14 +75,8 @@ class RegistroWizardView(View):
             messages.info(request, "Registro cancelado.")
             return redirect("accounts:login")
 
-        if paso is None:
-            return redirect("accounts:register-paso", paso=1)
-
-        indice = paso - 1
-        if not 0 <= indice < len(REGISTRO_STEPS):
-            return redirect("accounts:register-paso", paso=1)
-
-        # Quien ya tiene solicitud pendiente no empieza otra: al velo.
+        # Quien ya tiene solicitud pendiente no empieza otra: a Mis
+        # proyectos (velado). Corre ANTES del redirect canónico del paso.
         project = getattr(request, "project", None)
         if request.user.is_authenticated and project:
             tiene_pendiente = request.user.solicitudes_registro.filter(
@@ -92,7 +86,14 @@ class RegistroWizardView(View):
                 messages.info(
                     request, "Ya tienes una solicitud pendiente de veredicto."
                 )
-                return redirect("accounts:en_revision")
+                return redirect("core:project-list")
+
+        if paso is None:
+            return redirect("accounts:register-paso", paso=1)
+
+        indice = paso - 1
+        if not 0 <= indice < len(REGISTRO_STEPS):
+            return redirect("accounts:register-paso", paso=1)
 
         primer_incompleto = self._primer_incompleto(request)
         if indice > primer_incompleto:
@@ -230,7 +231,8 @@ class ConfirmarCorreoView(View):
         messages.success(
             request, "Correo confirmado. Tu solicitud está siendo validada."
         )
-        return redirect("core:home")
+        # Directo a Mis proyectos: la página real detrás del velo (Enil).
+        return redirect("core:project-list")
 
     @staticmethod
     def _usuario(uidb64):
@@ -241,24 +243,10 @@ class ConfirmarCorreoView(View):
             return None
 
 
-class EnRevisionView(LoginRequiredMixin, TemplateView):
-    """La pantalla del velo: estado de la solicitud sin veredicto."""
+class EnRevisionView(LoginRequiredMixin, View):
+    """El velo ya no es una página aparte: es la capa sobre la página real
+    (base.html). Esta URL queda como redirección a Mis proyectos para
+    quien la tenga marcada — una sola experiencia del velo (Enil)."""
 
-    template_name = "accounts/en_revision.html"
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        project = getattr(self.request, "project", None)
-        context["solicitud"] = (
-            SolicitudRegistro.objects.filter(
-                user=self.request.user, project=project
-            ).first()
-            if project
-            else None
-        )
-        # El velo es LITERAL: la landing (contenido público) se ve tras una
-        # capa translúcida — la sensación de estar a un paso de entrar.
-        landing = getattr(project, "landing", None)
-        if landing is not None and landing.hero_image:
-            context["hero_url"] = landing.hero_image.url
-        return context
+    def get(self, request):
+        return redirect("core:project-list")

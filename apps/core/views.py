@@ -34,6 +34,7 @@ from .forms import (
 from .exif import reintentar_metadatos, registrar_metadatos
 from .video import convertir_a_mp4, es_video_valido, requiere_conversion
 from .mixins import (
+    MiembroOVeladoRequiredMixin,
     ProjectContextMixin,
     ProjectMemberRequiredMixin,
     project_member_required,
@@ -385,7 +386,7 @@ def project_css(request):
     return HttpResponse(css, content_type="text/css")
 
 
-class TrapProjectListView(ProjectMemberRequiredMixin, ProjectContextMixin, ListView):
+class TrapProjectListView(MiembroOVeladoRequiredMixin, ProjectContextMixin, ListView):
     """Proyectos de fototrampeo del usuario en el inquilino actual.
 
     Solo se listan los creados por el usuario o donde tiene acceso
