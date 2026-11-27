@@ -20,7 +20,7 @@ User = get_user_model()
 
 
 class LoginForm(forms.Form):
-    username = forms.CharField(label="Usuario", max_length=150)
+    identificador = forms.CharField(label="Usuario o correo", max_length=150)
     password = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
 
     def __init__(self, *args, request=None, **kwargs):
@@ -28,12 +28,25 @@ class LoginForm(forms.Form):
         self.user = None
         super().__init__(*args, **kwargs)
 
+    def _resolver(self, identificador):
+        """El identificador acepta nombre de usuario O correo."""
+        return (
+            User.objects.filter(username__iexact=identificador).first()
+            or User.objects.filter(email__iexact=identificador).first()
+        )
+
     def clean(self):
         cleaned_data = super().clean()
-        username = cleaned_data.get("username", "")
+        identificador = (cleaned_data.get("identificador") or "").strip()
         password = cleaned_data.get("password", "")
 
-        attempt = LoginAttempt.objects.filter(username_key=username.lower()).first()
+        # El bloqueo se ancla a la CUENTA, no a lo tecleado: alternar
+        # usuario y correo NO evade el candado (lección de la auditoría
+        # 2026-10 — el bloqueo es por persona, aunque rote identificador).
+        usuario = self._resolver(identificador)
+        clave = (usuario.username if usuario else identificador).lower()
+
+        attempt = LoginAttempt.objects.filter(username_key=clave).first()
         if attempt and attempt.is_locked():
             minutes = max(1, attempt.seconds_remaining() // 60)
             raise forms.ValidationError(
@@ -41,25 +54,28 @@ class LoginForm(forms.Form):
                 f"temporalmente; inténtalo en ~{minutes} minuto(s)."
             )
 
-        self.user = authenticate(self.request, username=username, password=password)
+        self.user = authenticate(
+            self.request,
+            username=usuario.username if usuario else identificador,
+            password=password,
+        )
         if self.user is None:
-            # Cuenta correcta pero sin activar: mensaje útil SIN contar como
-            # intento fallido (una persona legítima no debe bloquearse sola).
-            candidato = User.objects.filter(username=username).first()
+            # Cuenta correcta pero sin activar: mensaje útil SIN contar
+            # como intento fallido (la persona legítima no se bloquea sola).
             if (
-                candidato is not None
-                and not candidato.is_active
-                and candidato.check_password(password)
+                usuario is not None
+                and not usuario.is_active
+                and usuario.check_password(password)
             ):
                 raise forms.ValidationError(
                     "Tu cuenta aún no está activada. Abre el enlace que te "
                     "enviamos por correo para confirmar tu dirección."
                 )
             if attempt is None:
-                attempt = LoginAttempt(username_key=username.lower())
-            attempt.user = User.objects.filter(username=username).first()
+                attempt = LoginAttempt(username_key=clave)
+            attempt.user = usuario
             attempt.register_failure(ip=self._client_ip())
-            # Mensaje genérico: igual exista o no el usuario.
+            # Mensaje genérico: igual exista o no la cuenta.
             raise forms.ValidationError("Usuario o contraseña incorrectos.")
 
         if attempt:

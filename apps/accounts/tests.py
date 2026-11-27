@@ -27,8 +27,13 @@ INTENCION = "Etiquetar las fotos de mi proyecto de maestría en la barranca."
 
 class LoginTests(TestCase):
     def setUp(self):
-        self.credentials = {"username": "biologa", "password": "Selva2026!verde"}
-        self.user = User.objects.create_user(**self.credentials)
+        self.credentials = {
+            "identificador": "biologa",
+            "password": "Selva2026!verde",
+        }
+        self.user = User.objects.create_user(
+            "biologa", email="biologa@instituto.mx", password="Selva2026!verde"
+        )
         self.url = reverse("accounts:login")
 
     def test_login_correcto_redirige_y_autentica(self):
@@ -36,16 +41,37 @@ class LoginTests(TestCase):
         self.assertTrue(response.wsgi_request.user.is_authenticated)
         self.assertRedirects(response, reverse("core:home"))
 
+    def test_login_con_correo(self):
+        """El identificador acepta usuario O correo."""
+        response = self.client.post(
+            self.url,
+            {"identificador": "biologa@instituto.mx", "password": "Selva2026!verde"},
+            follow=True,
+        )
+        self.assertTrue(response.wsgi_request.user.is_authenticated)
+
+    def test_login_con_correo_en_mayusculas(self):
+        response = self.client.post(
+            self.url,
+            {"identificador": "BIOLOGA@Instituto.mx", "password": "Selva2026!verde"},
+            follow=True,
+        )
+        self.assertTrue(response.wsgi_request.user.is_authenticated)
+
     def test_password_incorrecto_muestra_error_generico(self):
         response = self.client.post(
-            self.url, {"username": "biologa", "password": "mala"}
+            self.url, {"identificador": "biologa", "password": "mala"}
         )
         self.assertContains(response, "Usuario o contraseña incorrectos")
 
     def test_usuario_inexistente_mismo_error_que_password_mala(self):
-        """Sin enumeración de usuarios: el mensaje no cambia."""
+        """Sin enumeración: el mensaje no cambia con identificador o correo."""
         response = self.client.post(
-            self.url, {"username": "noexiste", "password": "loquesea"}
+            self.url, {"identificador": "noexiste", "password": "loquesea"}
+        )
+        self.assertContains(response, "Usuario o contraseña incorrectos")
+        response = self.client.post(
+            self.url, {"identificador": "nadie@ejemplo.mx", "password": "loquesea"}
         )
         self.assertContains(response, "Usuario o contraseña incorrectos")
 
@@ -54,7 +80,7 @@ class LoginTests(TestCase):
         for i in range(5):
             self.client.post(
                 self.url,
-                {"username": "biologa", "password": f"mala{i}"},
+                {"identificador": "biologa", "password": f"mala{i}"},
                 REMOTE_ADDR=f"10.0.0.{i}",  # IP distinta en cada intento
             )
 
@@ -69,8 +95,28 @@ class LoginTests(TestCase):
         attempt = LoginAttempt.objects.get(username_key="biologa")
         self.assertTrue(attempt.is_locked())
 
+    def test_el_bloqueo_no_se_evade_alternando_usuario_y_correo(self):
+        """El candado se ancla a la CUENTA: fallar 5 veces con el nombre de
+        usuario y probar con el CORREO y la clave correcta sigue bloqueado
+        (regresión del hoyo de rotar identificador)."""
+        for i in range(5):
+            self.client.post(
+                self.url,
+                {"identificador": "biologa", "password": f"mala{i}"},
+            )
+        self.client.logout()
+        response = self.client.post(
+            self.url,
+            {"identificador": "biologa@instituto.mx", "password": "Selva2026!verde"},
+            follow=True,
+        )
+        self.assertContains(response, "bloqueada")
+        self.assertFalse(response.wsgi_request.user.is_authenticated)
+        # Un solo candado para la cuenta, no uno por identificador
+        self.assertEqual(LoginAttempt.objects.filter(user=self.user).count(), 1)
+
     def test_login_exitoso_reinicia_el_contador(self):
-        self.client.post(self.url, {"username": "biologa", "password": "mala"})
+        self.client.post(self.url, {"identificador": "biologa", "password": "mala"})
         self.client.post(self.url, self.credentials)
         attempt = LoginAttempt.objects.get(username_key="biologa")
         self.assertEqual(attempt.failed_attempts, 0)
@@ -83,11 +129,15 @@ class LoginTests(TestCase):
             "nueva", email="nueva@ejemplo.com", password=CLAVE, is_active=False
         )
         response = self.client.post(
-            self.url, {"username": "nueva", "password": CLAVE}
+            self.url, {"identificador": "nueva@ejemplo.com", "password": CLAVE}
         )
         self.assertContains(response, "aún no está activada")
         self.assertFalse(response.wsgi_request.user.is_authenticated)
-        self.assertFalse(LoginAttempt.objects.filter(username_key="nueva").exists())
+        self.assertFalse(
+            LoginAttempt.objects.filter(
+                username_key__in=["nueva", "nueva@ejemplo.com"]
+            ).exists()
+        )
 
     def test_cuenta_inactiva_con_clave_mala_mensaje_generico(self):
         """Con la clave MALA no se revela que la cuenta existe ni su estado."""
@@ -95,7 +145,7 @@ class LoginTests(TestCase):
             "nueva", email="nueva@ejemplo.com", password=CLAVE, is_active=False
         )
         response = self.client.post(
-            self.url, {"username": "nueva", "password": "mala"}
+            self.url, {"identificador": "nueva@ejemplo.com", "password": "mala"}
         )
         self.assertContains(response, "Usuario o contraseña incorrectos")
         self.assertNotContains(response, "activada")
@@ -347,10 +397,14 @@ class ConfirmacionTests(RegisterBase):
         self.client.logout()
         response = self.client.post(
             reverse("accounts:login"),
-            {"username": "maria", "password": CLAVE},
+            {"identificador": "maria@biologia.unam.mx", "password": CLAVE},
         )
         self.assertContains(response, "aún no está activada")
-        self.assertFalse(LoginAttempt.objects.filter(username_key="maria").exists())
+        self.assertFalse(
+            LoginAttempt.objects.filter(
+                username_key__in=["maria", "maria@biologia.unam.mx"]
+            ).exists()
+        )
 
 
 class VeloTests(RegisterBase):

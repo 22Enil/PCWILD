@@ -20,10 +20,10 @@
                         {% csrf_token %}
                         <input type="hidden" name="next" value="{{ request.GET.next|default:'' }}">
                         <div class="mb-3">
-                            <label for="id_username" class="form-label">Usuario</label>
-                            <input type="text" id="id_username" name="username"
-                                   value="{{ form.username.value|default:'' }}"
-                                   class="form-control{% if form.username.errors %} is-invalid{% endif %}"
+                            <label for="id_identificador" class="form-label">Usuario o correo</label>
+                            <input type="text" id="id_identificador" name="identificador"
+                                   value="{{ form.identificador.value|default:'' }}"
+                                   class="form-control{% if form.identificador.errors %} is-invalid{% endif %}"
                                    maxlength="150" required autofocus>
                         </div>
                         <div class="mb-3">
