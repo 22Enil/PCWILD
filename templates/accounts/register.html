@@ -2,10 +2,21 @@
 
 {% block title %}Crear cuenta (paso {{ paso_actual }}/{{ total_pasos }}) — {{ project.name|default:"PCWILD" }}{% endblock %}
 
+{% block extra_head %}
+<style>
+    /* Caja ancha, inputs contenidos: los campos cortos no se estiran
+       aunque la card sea grande (los del login como referencia, ~340px);
+       la caja de texto larga sí aprovecha el ancho para escribir. */
+    .wizard-form input.form-control {
+        max-width: 340px;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="container mt-5">
     <div class="row justify-content-center">
-        <div class="col-md-5 col-lg-4">
+        <div class="col-md-7 col-lg-6">
 
             <h2 class="fs-4 mb-1">Crear cuenta</h2>
             <p class="text-soft">Paso {{ paso_actual }} de {{ total_pasos }}: {{ form.step_title }}</p>
@@ -33,7 +44,7 @@
                         </div>
                     {% endif %}
 
-                    <form method="post" action="{% url 'accounts:register-paso' paso_actual %}" novalidate>
+                    <form method="post" action="{% url 'accounts:register-paso' paso_actual %}" novalidate class="wizard-form">
                         {% csrf_token %}
                         {% for field in form %}
                             <div class="mb-3">
