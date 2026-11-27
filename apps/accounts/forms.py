@@ -71,18 +71,28 @@ class LoginForm(forms.Form):
         return request.META.get("REMOTE_ADDR") if request else None
 
 
-class RegisterForm(forms.Form):
+class RegistroPasoForm(forms.Form):
+    """Base común del wizard de registro: título del paso y clases Bootstrap.
+
+    Patrón PasoWizardForm de la F2.1 (core/forms.py): cada paso se valida
+    por completo en el servidor; el wizard solo avanza con datos limpios.
+    """
+
+    step_title = ""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            field.widget.attrs.setdefault("class", "form-control")
+
+
+class RegistroPaso1Form(RegistroPasoForm):
+    """Paso 1 — Tú: identidad. El detector de cuenta existente vive AQUÍ."""
+
+    step_title = "Tú"
+
     username = forms.CharField(label="Usuario", max_length=150)
     email = forms.EmailField(label="Correo electrónico")
-    institucion = forms.CharField(label="Institución", max_length=150)
-    texto_intencion = forms.CharField(
-        label="¿Para qué usarás la plataforma?",
-        widget=forms.Textarea(attrs={"rows": 4}),
-    )
-    password1 = forms.CharField(label="Contraseña", widget=forms.PasswordInput)
-    password2 = forms.CharField(
-        label="Repite la contraseña", widget=forms.PasswordInput
-    )
 
     def clean_username(self):
         username = self.cleaned_data["username"]
@@ -103,6 +113,39 @@ class RegisterForm(forms.Form):
             )
         return email
 
+
+class RegistroPaso2Form(RegistroPasoForm):
+    """Paso 2 — Tu institución: la materia prima del veredicto del owner."""
+
+    step_title = "Tu institución"
+
+    institucion = forms.CharField(label="Institución", max_length=150)
+    texto_intencion = forms.CharField(
+        label="¿Para qué usarás la plataforma?",
+        widget=forms.Textarea(attrs={"rows": 4}),
+    )
+
+
+class RegistroPaso3Form(RegistroPasoForm):
+    """Paso 3 — Tu contraseña: la ÚLTIMA pieza. La cuenta se crea solo al
+    terminar (atómico). Los validadores de Django corren con el usuario y
+    correo ya conocidos (paso 1, vía la sesión)."""
+
+    step_title = "Tu contraseña"
+
+    password1 = forms.CharField(
+        label="Contraseña",
+        widget=forms.PasswordInput,
+        help_text="Mínimo 8 caracteres; no puede ser solo numérica ni demasiado común.",
+    )
+    password2 = forms.CharField(
+        label="Repite la contraseña", widget=forms.PasswordInput
+    )
+
+    def __init__(self, *args, paso1=None, **kwargs):
+        self.paso1 = paso1 or {}
+        super().__init__(*args, **kwargs)
+
     def clean(self):
         cleaned_data = super().clean()
         password1 = cleaned_data.get("password1")
@@ -114,8 +157,8 @@ class RegisterForm(forms.Form):
 
         if password1:
             prospective_user = User(
-                username=cleaned_data.get("username", ""),
-                email=cleaned_data.get("email", ""),
+                username=self.paso1.get("username", ""),
+                email=self.paso1.get("email", ""),
             )
             try:
                 validate_password(password1, prospective_user)
@@ -123,10 +166,3 @@ class RegisterForm(forms.Form):
                 self.add_error("password1", exc)
 
         return cleaned_data
-
-    def save(self):
-        return User.objects.create_user(
-            username=self.cleaned_data["username"],
-            email=self.cleaned_data["email"],
-            password=self.cleaned_data["password1"],
-        )

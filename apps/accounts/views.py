@@ -4,17 +4,31 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.tokens import default_token_generator
-from django.shortcuts import redirect
+from django.db import transaction
+from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.utils.http import urlsafe_base64_decode
 from django.views.generic import FormView, TemplateView, View
 
 from .correo import correo_aviso_owner, correo_confirmacion
-from .forms import LoginForm, RegisterForm
+from .forms import (
+    LoginForm,
+    RegistroPaso1Form,
+    RegistroPaso2Form,
+    RegistroPaso3Form,
+)
 from .models import Profile, SolicitudRegistro
 
 User = get_user_model()
 logger = logging.getLogger(__name__)
+
+REGISTRO_WIZARD_KEY = "registro_wizard"
+
+REGISTRO_STEPS = [
+    ("paso1", RegistroPaso1Form),
+    ("paso2", RegistroPaso2Form),
+    ("paso3", RegistroPaso3Form),
+]
 
 
 class LoginView(FormView):
@@ -43,41 +57,151 @@ class LoginView(FormView):
         return super().form_valid(form)
 
 
-class RegisterView(FormView):
-    template_name = "accounts/register.html"
-    form_class = RegisterForm
-    success_url = reverse_lazy("accounts:login")
+class RegistroWizardView(View):
+    """Wizard de registro en 3 pasos (patrón F2.1, acta T4 2026-11-26):
 
-    def form_valid(self, form):
-        project = getattr(self.request, "project", None)
+    - cada paso se valida en el servidor y NO se pueden saltar,
+    - la cuenta NO nace hasta el paso 3: usuario inactivo + perfil +
+      solicitud nacen juntos o no nacen (una transacción),
+    - la contraseña JAMÁS entra a la sesión: se usa en el paso 3 y muere,
+    - el detector de cuenta existente vive en el paso 1 (correo único).
+    """
+
+    # -- GET: mostrar un paso -------------------------------------------------
+
+    def get(self, request, paso=None):
+        if request.GET.get("cancelar"):
+            request.session.pop(REGISTRO_WIZARD_KEY, None)
+            messages.info(request, "Registro cancelado.")
+            return redirect("accounts:login")
+
+        if paso is None:
+            return redirect("accounts:register-paso", paso=1)
+
+        indice = paso - 1
+        if not 0 <= indice < len(REGISTRO_STEPS):
+            return redirect("accounts:register-paso", paso=1)
+
+        # Quien ya tiene solicitud pendiente no empieza otra: al velo.
+        project = getattr(request, "project", None)
+        if request.user.is_authenticated and project:
+            tiene_pendiente = request.user.solicitudes_registro.filter(
+                project=project, estado=SolicitudRegistro.ESTADO_PENDIENTE
+            ).exists()
+            if tiene_pendiente:
+                messages.info(
+                    request, "Ya tienes una solicitud pendiente de veredicto."
+                )
+                return redirect("accounts:en_revision")
+
+        primer_incompleto = self._primer_incompleto(request)
+        if indice > primer_incompleto:
+            return redirect("accounts:register-paso", paso=primer_incompleto + 1)
+
+        clave, clase = REGISTRO_STEPS[indice]
+        form = self._form(indice, request, initial=self._datos(request).get(clave))
+        return self._render(request, indice, form)
+
+    # -- POST: validar y avanzar ----------------------------------------------
+
+    def post(self, request, paso=None):
+        # POST en la URL base (sin número) ES el paso 1: redirigirlo
+        # perdería los datos del formulario.
+        indice = (paso or 1) - 1
+        if not 0 <= indice < len(REGISTRO_STEPS):
+            return redirect("accounts:register-paso", paso=1)
+
+        primer_incompleto = self._primer_incompleto(request)
+        if indice > primer_incompleto:
+            return redirect("accounts:register-paso", paso=primer_incompleto + 1)
+
+        clave, clase = REGISTRO_STEPS[indice]
+        form = self._form(indice, request, data=request.POST)
+        if not form.is_valid():
+            return self._render(request, indice, form)
+
+        if indice < len(REGISTRO_STEPS) - 1:
+            datos = self._datos(request)
+            datos[clave] = form.cleaned_data
+            request.session[REGISTRO_WIZARD_KEY] = datos
+            request.session.modified = True
+            return redirect("accounts:register-paso", paso=indice + 2)
+
+        # El paso 3 NUNCA se guarda en la sesión (la contraseña no vive ahí).
+        return self._finalizar(request, form.cleaned_data)
+
+    # -- Creación final ---------------------------------------------------------
+
+    def _finalizar(self, request, claves):
+        """Creación atómica del ciclo completo del registro con puerta."""
+        datos = self._datos(request)
+        paso1 = datos.get("paso1", {})
+        paso2 = datos.get("paso2", {})
+        project = getattr(request, "project", None)
         if project is None:
             messages.error(
-                self.request,
+                request,
                 "No se pudo resolver la dependencia de este dominio; la solicitud no se envió.",
             )
-            return redirect(self.get_success_url())
+            return redirect("accounts:login")
 
-        # La cuenta nace INACTIVA: solo el enlace de confirmación (o el
-        # veredicto del owner) la activa. La solicitud queda pendiente
-        # detrás del velo hasta que un humano decida (acta T4 2026-11-26).
-        user = form.save()
-        user.is_active = False
-        user.save(update_fields=["is_active"])
-        Profile.objects.create(user=user, institucion=form.cleaned_data["institucion"])
-        solicitud = SolicitudRegistro.objects.create(
-            user=user,
-            project=project,
-            institucion=form.cleaned_data["institucion"],
-            texto_intencion=form.cleaned_data["texto_intencion"],
-        )
-        correo_confirmacion(user, self.request)
-        correo_aviso_owner(solicitud, self.request)
+        with transaction.atomic():
+            # La cuenta nace INACTIVA: solo el enlace de confirmación (o el
+            # veredicto del owner) la activa.
+            user = User.objects.create_user(
+                username=paso1.get("username", ""),
+                email=paso1.get("email", ""),
+                password=claves.get("password1", ""),
+            )
+            user.is_active = False
+            user.save(update_fields=["is_active"])
+            Profile.objects.create(user=user, institucion=paso2.get("institucion", ""))
+            solicitud = SolicitudRegistro.objects.create(
+                user=user,
+                project=project,
+                institucion=paso2.get("institucion", ""),
+                texto_intencion=paso2.get("texto_intencion", ""),
+            )
+            correo_confirmacion(user, request)
+            correo_aviso_owner(solicitud, request)
+
+        request.session.pop(REGISTRO_WIZARD_KEY, None)
         messages.success(
-            self.request,
+            request,
             "Solicitud enviada. Te enviamos un correo para confirmar tu dirección; "
             "tu cuenta quedará pendiente de aprobación.",
         )
-        return super().form_valid(form)
+        return redirect("accounts:login")
+
+    # -- Ayudas ------------------------------------------------------------------
+
+    def _datos(self, request):
+        return request.session.get(REGISTRO_WIZARD_KEY, {})
+
+    def _primer_incompleto(self, request):
+        datos = self._datos(request)
+        for indice, (clave, _) in enumerate(REGISTRO_STEPS[:-1]):
+            if clave not in datos:
+                return indice
+        return len(REGISTRO_STEPS) - 1
+
+    def _form(self, indice, request, **kwargs):
+        clave, clase = REGISTRO_STEPS[indice]
+        if clave == "paso3":
+            return clase(**kwargs, paso1=self._datos(request).get("paso1", {}))
+        return clase(**kwargs)
+
+    def _render(self, request, indice, form):
+        return render(
+            request,
+            "accounts/register.html",
+            {
+                "form": form,
+                "paso_actual": indice + 1,
+                "total_pasos": len(REGISTRO_STEPS),
+                "titulos_pasos": [clase.step_title for _, clase in REGISTRO_STEPS],
+            },
+        )
 
 
 class ConfirmarCorreoView(View):

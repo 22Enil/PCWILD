@@ -1,7 +1,9 @@
 """Pruebas del registro con puerta (P1, acta T4 2026-11-26) + login/lockout.
 
-La regla quirúrgica del velo se prueba EXPLÍCITAMENTE: los usuarios que
-existían antes del cambio (sin solicitud de registro) jamás se velan.
+El registro es un wizard de 3 pasos (patrón F2.1): la cuenta NO nace hasta
+el paso 3. La regla quirúrgica del velo se prueba EXPLÍCITAMENTE: los
+usuarios que existían antes del cambio (sin solicitud de registro) jamás
+se velan.
 """
 import re
 
@@ -13,12 +15,14 @@ from django.urls import reverse
 
 from apps.core.models import ProjectMembership, Projects
 
-from .forms import RegisterForm
+from .forms import RegistroPaso1Form
 from .models import LoginAttempt, SolicitudRegistro
 
 User = get_user_model()
 
 CLAVE = "Bosque2026!denso"
+INSTITUCION = "Universidad Nacional Autónoma de México"
+INTENCION = "Etiquetar las fotos de mi proyecto de maestría en la barranca."
 
 
 class LoginTests(TestCase):
@@ -98,7 +102,7 @@ class LoginTests(TestCase):
 
 
 class RegisterBase(TestCase):
-    """Base con el inquilino PCWILD y su owner (destinatario del aviso)."""
+    """Base con el inquilino PCWILD, su owner y el caminador de pasos."""
 
     def setUp(self):
         self.tenant = Projects.objects.get(name="PCWILD")
@@ -110,105 +114,184 @@ class RegisterBase(TestCase):
         )
         self.url = reverse("accounts:register")
 
-    def datos(self, **cambios):
-        base = {
-            "username": "maria",
-            "email": "maria@biologia.unam.mx",
-            "institucion": "Universidad Nacional Autónoma de México",
-            "texto_intencion": "Etiquetar las fotos de mi proyecto de maestría en la barranca.",
-            "password1": CLAVE,
-            "password2": CLAVE,
-        }
-        base.update(cambios)
-        return base
+    def url_paso(self, n):
+        return reverse("accounts:register-paso", args=[n])
+
+    def paso1(self, username="maria", email="maria@biologia.unam.mx"):
+        return self.client.post(
+            self.url, {"username": username, "email": email}
+        )
+
+    def paso2(
+        self,
+        institucion=INSTITUCION,
+        intencion=INTENCION,
+    ):
+        return self.client.post(
+            self.url_paso(2),
+            {"institucion": institucion, "texto_intencion": intencion},
+        )
+
+    def paso3(self, password=CLAVE, password2=None):
+        return self.client.post(
+            self.url_paso(3),
+            {
+                "password1": password,
+                "password2": password2 if password2 is not None else password,
+            },
+        )
+
+    def registrar(self, username="maria", email="maria@biologia.unam.mx",
+                  institucion=INSTITUCION, intencion=INTENCION, password=CLAVE):
+        """Camina los 3 pasos y devuelve la respuesta del último."""
+        self.paso1(username=username, email=email)
+        self.paso2(institucion=institucion, intencion=intencion)
+        return self.paso3(password=password)
 
 
 class RegisterTests(RegisterBase):
     def test_registro_crea_cuenta_inactiva_y_solicitud_pendiente(self):
-        response = self.client.post(self.url, self.datos())
+        response = self.registrar()
         self.assertRedirects(response, reverse("accounts:login"))
         user = User.objects.get(username="maria")
         self.assertFalse(user.is_active)
         self.assertTrue(user.check_password(CLAVE))  # hasheada, no plana
-        self.assertTrue(
-            user.profile.institucion == "Universidad Nacional Autónoma de México"
-        )
+        self.assertEqual(user.profile.institucion, INSTITUCION)
         solicitud = user.solicitudes_registro.get()
         self.assertEqual(solicitud.estado, SolicitudRegistro.ESTADO_PENDIENTE)
         self.assertEqual(solicitud.project, self.tenant)
+        # La contraseña jamás quedó en la sesión
+        self.assertNotIn("registro_wizard", self.client.session)
 
     def test_registro_envia_confirmacion_y_aviso_al_owner(self):
-        self.client.post(self.url, self.datos())
+        self.registrar()
         self.assertEqual(len(mail.outbox), 2)
         confirmacion, aviso = mail.outbox
         self.assertIn("maria@biologia.unam.mx", confirmacion.to)
         self.assertIn("/accounts/confirmar/", confirmacion.body)
         self.assertEqual(aviso.to, ["owner@pcwild.mx"])
         self.assertIn("maria", aviso.body)
-        self.assertIn("Universidad Nacional Autónoma de México", aviso.body)
+        self.assertIn(INSTITUCION, aviso.body)
 
     def test_registro_sin_owner_en_el_inquilino_envia_solo_confirmacion(self):
         ProjectMembership.objects.filter(user=self.owner).delete()
-        self.client.post(self.url, self.datos())
+        self.registrar()
         self.assertEqual(len(mail.outbox), 1)
 
-    def test_correo_duplicado_no_crea_cuenta_ni_solicitud(self):
-        """El correo es el detector de identidad: manda a INICIAR SESIÓN."""
-        User.objects.create_user("existente", email="maria@biologia.unam.mx", password=CLAVE)
+    def test_correo_duplicado_en_el_paso_1_no_avanza_nada(self):
+        """El correo es el detector de identidad: manda a INICIAR SESIÓN
+        desde el primer paso y no se crea NADA."""
+        User.objects.create_user(
+            "existente", email="maria@biologia.unam.mx", password=CLAVE
+        )
         total = User.objects.count()
-        response = self.client.post(self.url, self.datos(username="otra"))
+        response = self.paso1(username="otra")
+        self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Ya existe una cuenta con este correo")
         self.assertEqual(User.objects.count(), total)
         self.assertFalse(SolicitudRegistro.objects.exists())
+        # El paso 1 inválido no se guarda en la sesión
+        self.assertNotIn("registro_wizard", self.client.session)
 
-    def test_registro_requiere_institucion_e_intencion(self):
-        response = self.client.post(
-            self.url, self.datos(institucion="", texto_intencion="")
-        )
+    def test_usuario_duplicado_en_el_paso_1(self):
+        User.objects.create_user("tomado", password=CLAVE)
+        response = self.paso1(username="tomado")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "ya está en uso")
+        self.assertFalse(SolicitudRegistro.objects.exists())
+
+    def test_paso_2_requiere_institucion_e_intencion(self):
+        self.paso1()
+        response = self.paso2(institucion="", intencion="")
         self.assertEqual(response.status_code, 200)
         self.assertFalse(User.objects.filter(username="maria").exists())
         self.assertFalse(SolicitudRegistro.objects.exists())
 
-    def test_registro_rechaza_contrasena_debil(self):
-        """Lección de la auditoría: los validadores de Django se aplican de verdad."""
-        initial = User.objects.count()
-        response = self.client.post(
-            self.url,
-            self.datos(
-                username="debil", email="debil@ejemplo.com",
-                password1="abc", password2="abc",
-            ),
-        )
-        self.assertEqual(response.status_code, 200)  # vuelve a mostrar el form
-        self.assertEqual(User.objects.count(), initial)  # no creó nada
+    def test_paso_3_rechaza_contrasena_debil(self):
+        """Lección de la auditoría: los validadores de Django se aplican de
+        verdad; la cuenta NO nace con una contraseña débil."""
+        self.paso1()
+        self.paso2()
+        response = self.paso3(password="abc")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(User.objects.filter(username="maria").exists())
+        self.assertFalse(SolicitudRegistro.objects.exists())
 
-    def test_registro_rechaza_contrasenas_distintas(self):
-        response = self.client.post(
-            self.url, self.datos(password2="Distinta2026!otra")
-        )
+    def test_paso_3_rechaza_contrasenas_distintas(self):
+        self.paso1()
+        self.paso2()
+        response = self.paso3(password=CLAVE, password2="Distinta2026!otra")
+        self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Las contraseñas no coinciden")
         self.assertFalse(User.objects.filter(username="maria").exists())
 
-    def test_registro_rechaza_usuario_duplicado(self):
-        User.objects.create_user("tomado", password=CLAVE)
-        response = self.client.post(self.url, self.datos(username="tomado"))
-        self.assertContains(response, "ya está en uso")
-        self.assertEqual(User.objects.filter(username="tomado").count(), 1)
+    def test_paso_3_valida_similitud_con_usuario_y_correo(self):
+        """La contraseña se valida contra los datos del paso 1 (vía sesión)."""
+        self.paso1(username="pruebavelo", email="pruebavelo@ejemplo.mx")
+        self.paso2()
+        response = self.paso3(password="Pruebavelo2026")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "demasiado similar")
+        self.assertFalse(User.objects.filter(username="pruebavelo").exists())
 
-    def test_form_rechaza_email_sin_formato(self):
-        form = RegisterForm(data=self.datos(email="no-es-correo"))
+    def test_no_se_pueden_saltarse_los_pasos(self):
+        """Patrón F2.1: sin sesión, cualquier paso manda al primero."""
+        self.assertEqual(
+            self.client.get(self.url_paso(2)).status_code, 302
+        )
+        response = self.client.get(self.url_paso(3))
+        self.assertRedirects(response, self.url_paso(1))
+
+        response = self.client.post(
+            self.url_paso(3), {"password1": CLAVE, "password2": CLAVE}
+        )
+        self.assertRedirects(response, self.url_paso(1))
+        # Solo existe el owner del setUp: el intento de salto no creó nada.
+        self.assertEqual(User.objects.count(), 1)
+        self.assertFalse(SolicitudRegistro.objects.exists())
+
+    def test_cancelar_limpia_la_sesion(self):
+        self.paso1()
+        self.assertIn("registro_wizard", self.client.session)
+        response = self.client.get(self.url + "?cancelar=1")
+        self.assertRedirects(response, reverse("accounts:login"))
+        self.assertNotIn("registro_wizard", self.client.session)
+
+    def test_con_solicitud_pendiente_el_registro_lleva_al_velo(self):
+        """Quien ya tiene solicitud pendiente no empieza otra: al velo."""
+        pendiente = User.objects.create_user(
+            "velo2", email="velo2@ejemplo.mx", password=CLAVE, is_active=True
+        )
+        SolicitudRegistro.objects.create(
+            user=pendiente,
+            project=self.tenant,
+            institucion="X",
+            texto_intencion="Y",
+        )
+        self.client.force_login(pendiente)
+        response = self.client.get(self.url)
+        self.assertRedirects(response, reverse("accounts:en_revision"))
+
+    def test_form_paso1_rechaza_email_sin_formato(self):
+        form = RegistroPaso1Form(data={"username": "x", "email": "no-es-correo"})
         self.assertFalse(form.is_valid())
         self.assertIn("email", form.errors)
+
+    def test_paso_1_sin_sesion_previa_arranca_limpio(self):
+        """GET al registro sin sesión: la URL base lleva al paso 1."""
+        response = self.client.get(self.url, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Paso 1 de 3")
+        self.assertContains(response, "Tú")
 
 
 class ConfirmacionTests(RegisterBase):
     def registrar(self, username="maria"):
-        self.client.post(self.url, self.datos(username=username))
+        super().registrar(username=username)
         enlace = re.search(
             r"http://\S+/accounts/confirmar/\S+", mail.outbox[0].body
         ).group(0)
-        ruta = enlace.split("testserver", 1)[1]
-        return ruta
+        return enlace.split("testserver", 1)[1]
 
     def test_confirmar_activa_la_cuenta_y_entra_al_velo(self):
         ruta = self.registrar()
@@ -225,10 +308,9 @@ class ConfirmacionTests(RegisterBase):
         self.assertRedirects(response, reverse("accounts:en_revision"))
         response = self.client.get(reverse("accounts:en_revision"))
         self.assertContains(response, "Tu solicitud está siendo validada")
-        self.assertContains(response, "Universidad Nacional Autónoma de México")
+        self.assertContains(response, INSTITUCION)
 
     def test_confirmacion_token_invalido_no_activa_ni_entra(self):
-        self.client.post(self.url, self.datos())
         ruta_valida = self.registrar()
         partes = ruta_valida.rsplit("/", 2)
         ruta_mala = f"{partes[0]}/token-falsificado/"
@@ -237,7 +319,7 @@ class ConfirmacionTests(RegisterBase):
         self.assertFalse(User.objects.get(username="maria").is_active)
 
     def test_login_de_cuenta_sin_confirmar_da_mensaje_de_confirmacion(self):
-        self.client.post(self.url, self.datos())
+        self.registrar()
         self.client.logout()
         response = self.client.post(
             reverse("accounts:login"),
@@ -251,7 +333,7 @@ class VeloTests(RegisterBase):
     """El velo en servidor: la frontera real es que no hay membresía."""
 
     def registrar_y_confirmar(self, username="maria"):
-        self.client.post(self.url, self.datos(username=username))
+        super().registrar(username=username)
         enlace = re.search(
             r"http://\S+/accounts/confirmar/\S+", mail.outbox[0].body
         ).group(0)
@@ -297,7 +379,7 @@ class VeloTests(RegisterBase):
 
 class VeredictoTests(RegisterBase):
     def registrar_y_confirmar(self, username="maria"):
-        self.client.post(self.url, self.datos(username=username))
+        super().registrar(username=username)
         enlace = re.search(
             r"http://\S+/accounts/confirmar/\S+", mail.outbox[0].body
         ).group(0)
@@ -399,7 +481,7 @@ class VeredictoTests(RegisterBase):
     def test_aprobar_activa_incluso_sin_confirmar_el_correo(self):
         """Si el correo de confirmación nunca llegó (fallo de envío), el
         veredicto del owner es la autoridad final: activa la cuenta."""
-        self.client.post(self.url, self.datos())  # sin confirmar el enlace
+        self.registrar()  # sin confirmar el enlace
         self.admin_aprueba()
         self.assertTrue(User.objects.get(username="maria").is_active)
         self.assertTrue(
