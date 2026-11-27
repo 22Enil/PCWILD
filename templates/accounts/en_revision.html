@@ -2,6 +2,27 @@
 
 {% block title %}Solicitud en revisión — {{ project.name|default:"PCWILD" }}{% endblock %}
 
+{% block extra_head %}
+<style>
+    /* El velo literal: la landing se entrevé tras una capa translúcida —
+       la sensación de estar a un paso de poder usar la página (Enil). */
+    .velo-fondo {
+        position: fixed;
+        inset: 0;
+        z-index: -2;
+        background-position: center;
+        background-size: cover;
+        filter: blur(2px);
+    }
+    .velo-capa {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        background: rgba(15, 20, 16, 0.55);
+    }
+</style>
+{% endblock %}
+
 {% block navbar %}
 <header>
     <nav class="navbar navbar-expand-lg">
@@ -21,6 +42,11 @@
 {% endblock navbar %}
 
 {% block content %}
+<div class="velo-fondo" aria-hidden="true"
+     {% if hero_url %}style="background-image: url('{{ hero_url }}');"
+     {% else %}style="background-image: linear-gradient(160deg, #1c2b23, #0f1411);"{% endif %}></div>
+<div class="velo-capa" aria-hidden="true"></div>
+
 <div class="container mt-5">
     <div class="row justify-content-center">
         <div class="col-md-6 col-lg-5">

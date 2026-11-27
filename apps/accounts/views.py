@@ -252,4 +252,9 @@ class EnRevisionView(LoginRequiredMixin, TemplateView):
             if project
             else None
         )
+        # El velo es LITERAL: la landing (contenido público) se ve tras una
+        # capa translúcida — la sensación de estar a un paso de entrar.
+        landing = getattr(project, "landing", None)
+        if landing is not None and landing.hero_image:
+            context["hero_url"] = landing.hero_image.url
         return context
