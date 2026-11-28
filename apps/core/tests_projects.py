@@ -127,7 +127,14 @@ class WizardTests(BaseConMiembro):
             self.assertRedirects(respuesta3, self.url_paso(4))
 
             respuesta4 = self.post_paso(
-                4, {"use_ai": "on", "notes": "Primer ciclo"}, follow=True
+                4,
+                {
+                    "use_ai": "on",
+                    "formato_fecha": "dd-mm-aaaa",
+                    "formato_hora": "24h",
+                    "notes": "Primer ciclo",
+                },
+                follow=True,
             )
             self.assertRedirects(respuesta4, self.url_lista)
 
@@ -567,7 +574,11 @@ class CatalogoEtiquetasTests(BaseConMiembro):
         self.client.post(url_paso(1), {"name": "ConCatalogo", "project_type": "monitoreo"})
         self.client.post(url_paso(2), {})
         self.client.post(url_paso(3), {})
-        self.client.post(url_paso(4), {}, follow=True)
+        self.client.post(
+            url_paso(4),
+            {"formato_fecha": "dd-mm-aaaa", "formato_hora": "24h"},
+            follow=True,
+        )
         from .models import Label
         trap = TrapProject.objects.get(name="ConCatalogo")
         nombres = set(
@@ -1394,3 +1405,85 @@ class ExportarCSVTests(BaseConMiembro):
         url_ajena = reverse("core:exportar-csv", kwargs={"pk": ajeno.pk})
         response = self.client.get(url_ajena)
         self.assertEqual(response.status_code, 404)
+
+
+class FormatoFechaProyectoTests(BaseConMiembro):
+    """Preferencias de presentación de fechas (solo pantalla; CSV fijo)."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant,
+            created_by=self.usuario,
+            name="ProyectoFormatos",
+            project_type="monitoreo",
+        )
+
+    def test_filtro_combinaciones(self):
+        from datetime import datetime
+
+        from .templatetags.formatos_fecha import fecha_proyecto
+
+        momento = datetime(2026, 10, 29, 22, 29)
+        casos = {
+            ("dd-mm-aaaa", "24h"): "29 Oct 2026 22:29",
+            ("dd-mm-aaaa", "12h"): "29 Oct 2026 10:29",
+            ("mm-dd-aaaa", "24h"): "Oct 29 2026 22:29",
+            ("mm-dd-aaaa", "12h"): "Oct 29 2026 10:29",
+        }
+        for (fecha_fmt, hora_fmt), esperado in casos.items():
+            self.trap.formato_fecha = fecha_fmt
+            self.trap.formato_hora = hora_fmt
+            resultado = fecha_proyecto(momento, self.trap)
+            self.assertTrue(
+                resultado.startswith(esperado),
+                f"{fecha_fmt}+{hora_fmt} dio «{resultado}», se esperaba «{esperado}…»",
+            )
+
+    def test_filtro_sin_fecha_devuelve_vacio(self):
+        from .templatetags.formatos_fecha import fecha_proyecto
+
+        self.assertEqual(fecha_proyecto(None, self.trap), None)
+
+    def test_wizard_guarda_las_preferencias(self):
+        url_paso = lambda n: reverse("core:project-create-step", kwargs={"step": n})
+        self.client.post(url_paso(1), {"name": "Americano", "project_type": "monitoreo"})
+        self.client.post(url_paso(2), {})
+        self.client.post(url_paso(3), {})
+        self.client.post(
+            url_paso(4),
+            {"formato_fecha": "mm-dd-aaaa", "formato_hora": "12h"},
+            follow=True,
+        )
+        trap = TrapProject.objects.get(name="Americano")
+        self.assertEqual(trap.formato_fecha, "mm-dd-aaaa")
+        self.assertEqual(trap.formato_hora, "12h")
+
+    def test_proyectos_existentes_por_defecto_internacional(self):
+        self.assertEqual(self.trap.formato_fecha, "dd-mm-aaaa")
+        self.assertEqual(self.trap.formato_hora, "24h")
+
+    def test_panel_de_cortes_respeta_el_estilo(self):
+        """El panel (que sirve corte-create por HTMX) muestra la ventana
+        con el orden y reloj del proyecto — y NO con el otro estilo."""
+        estacion = Station.objects.create(
+            project=self.trap, name="FmtStation", latitude=19.4, longitude=-102.1
+        )
+        self.trap.formato_fecha = "mm-dd-aaaa"
+        self.trap.formato_hora = "12h"
+        self.trap.save()
+
+        url = reverse(
+            "core:corte-create", kwargs={"pk": self.trap.pk, "station_pk": estacion.pk}
+        )
+        response = self.client.post(
+            url,
+            {
+                "nombre": "CorteFmt",
+                "fecha_inicio": "2026-10-29T10:00",
+                "fecha_fin": "2026-11-05T18:00",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(response, "Oct 29 2026")
+        self.assertNotContains(response, "29 Oct 2026")

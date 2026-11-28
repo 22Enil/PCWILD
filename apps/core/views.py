@@ -518,6 +518,8 @@ class TrapProjectWizardView(ProjectMemberRequiredMixin, View):
                 study_objective=paso3.get("study_objective") or "",
                 use_ai=paso4.get("use_ai", False),
                 allow_bulk_upload=paso4.get("allow_bulk_upload", False),
+                formato_fecha=paso4.get("formato_fecha", "dd-mm-aaaa"),
+                formato_hora=paso4.get("formato_hora", "24h"),
                 notes=paso4.get("notes") or "",
             )
             TrapProjectAccess.objects.create(

@@ -1,4 +1,4 @@
-{% load static tz %}
+{% load static tz formatos_fecha %}
 {% comment %}
 Parcial HTMX del cuerpo del modal de cortes (T1). El wrapper cortesCuerpo
 vive DENTRO del parcial (lección del ancla): cada alta/edición/baja/ajuste
@@ -82,8 +82,8 @@ reasignan los registros por rango en el servidor y disparan
                         {% endif %}
                     </td>
                     <td class="small">
-                        {{ corte.fecha_inicio|date:"d M Y H:i" }}
-                        &rarr; {{ corte.fecha_fin|date:"d M Y H:i" }}
+                        {{ corte.fecha_inicio|fecha_proyecto:trap_project }}
+                        &rarr; {{ corte.fecha_fin|fecha_proyecto:trap_project }}
                     </td>
                     <td class="text-center">
                         <span class="badge text-bg-secondary">{{ corte.n_registros }}</span>

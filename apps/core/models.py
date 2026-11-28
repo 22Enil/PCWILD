@@ -257,6 +257,25 @@ class TrapProject(models.Model):
     allow_bulk_upload = models.BooleanField(default=False)
     notes = models.TextField(blank=True)
 
+    # Preferencias de presentación de fechas (SOLO pantalla: el CSV
+    # científico conserva su formato fijo por reproducibilidad — acta).
+    # El mes siempre viaja como palabra ("29 Oct") para no ser ambiguo;
+    # el usuario elige el orden y el reloj.
+    FORMATO_FECHA_CHOICES = [
+        ("dd-mm-aaaa", "DD-MM-AAAA"),
+        ("mm-dd-aaaa", "MM-DD-AAAA"),
+    ]
+    formato_fecha = models.CharField(
+        max_length=12, choices=FORMATO_FECHA_CHOICES, default="dd-mm-aaaa"
+    )
+    FORMATO_HORA_CHOICES = [
+        ("24h", "24 horas (14:30)"),
+        ("12h", "12 horas (2:30 PM)"),
+    ]
+    formato_hora = models.CharField(
+        max_length=3, choices=FORMATO_HORA_CHOICES, default="24h"
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

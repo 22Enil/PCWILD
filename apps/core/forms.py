@@ -145,6 +145,18 @@ class Paso4Form(PasoWizardForm):
     allow_bulk_upload = forms.BooleanField(
         label="Permitir subida masiva de registros", required=False
     )
+    formato_fecha = forms.ChoiceField(
+        label="Formato de fecha",
+        choices=TrapProject.FORMATO_FECHA_CHOICES,
+        initial="dd-mm-aaaa",
+        help_text="En pantalla. El mes siempre se muestra como palabra: "
+        "29 Oct 2026 (DD-MM) · Oct 29 2026 (MM-DD).",
+    )
+    formato_hora = forms.ChoiceField(
+        label="Formato de hora",
+        choices=TrapProject.FORMATO_HORA_CHOICES,
+        initial="24h",
+    )
     notes = forms.CharField(
         label="Notas", widget=forms.Textarea(attrs={"rows": 3}), required=False
     )
