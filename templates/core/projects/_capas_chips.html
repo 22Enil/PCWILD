@@ -1,15 +1,23 @@
 {% comment %}
-Chips de capas bajo el encabezado del mapa (B1): nombre + puntito de
-color + ojito mostrar/ocultar. Se refrescan con el evento capas:changed.
+Chips de capas bajo el encabezado del mapa: DOS botones hermanos —
+izquierda (color + nombre) acerca el mapa a la capa; derecha (ojo)
+alterna su visibilidad. Divisor en medio y hover en ambos (Enil).
+Se refrescan con el evento capas:changed.
 {% endcomment %}
 {% for capa in capas %}
-    <span class="badge d-inline-flex align-items-center gap-1 {% if capa.visible %}text-bg-light border{% else %}text-bg-secondary{% endif %} rounded-pill"
-          style="{% if capa.visible %}border-color: {{ capa.color }};{% endif %}">
-        <span class="rounded-circle d-inline-block"
-              style="width: 8px; height: 8px; background-color: {{ capa.color }};"></span>
-        <span class="text-truncate" style="max-width: 140px;" title="{{ capa.nombre }}">{{ capa.nombre }}</span>
-        <button type="button" class="btn btn-sm border-0 p-0 py-1"
-                title="{{ capa.visible|yesno:'Ocultar en el mapa,Mostrar en el mapa' }}"
+    <span class="capa-chip {% if capa.visible %}capa-chip-visible{% else %}capa-chip-oculta{% endif %}">
+        <button type="button"
+                class="capa-chip-zoom"
+                data-zoom="{{ capa.pk }}"
+                title="Acercar a esta capa"
+                {% if not capa.visible %}disabled title="La capa está oculta en el mapa"{% endif %}>
+            <span class="capa-chip-dot" style="background-color: {{ capa.color }};"></span>
+            <span class="text-truncate" style="max-width: 130px;">{{ capa.nombre }}</span>
+        </button>
+        <span class="capa-chip-div" aria-hidden="true"></span>
+        <button type="button"
+                class="capa-chip-ojo"
+                title="{{ capa.visible|yesno:'Ocultar del mapa,Mostrar en el mapa' }}"
                 hx-post="{% url 'core:capa-toggle' trap_project.pk capa.pk %}"
                 hx-swap="none">
             <i class="bi {{ capa.visible|yesno:'bi-eye,bi-eye-slash' }}"></i>

@@ -1661,6 +1661,11 @@ class CapasMapaTests(BaseConMiembro):
             reverse("core:capas-chips", kwargs={"pk": self.trap.pk})
         )
         self.assertContains(response, "VisibleEnChip")
+        # El chip es de dos botones: zoom (data-zoom) + ojito, con divisor
+        self.assertContains(response, 'data-zoom=')
+        self.assertContains(response, "Acercar a esta capa")
+        self.assertContains(response, "capa-chip-div")
+        self.assertContains(response, "Ocultar del mapa")
 
     # -- La regla de la casa: cada endpoint nuevo, su trío hostil ----------
 

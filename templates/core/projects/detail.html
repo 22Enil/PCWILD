@@ -8,6 +8,44 @@
 <link rel="stylesheet" href="{% static 'css/vendor/sweetalert2.min.css' %}">
 <style>
     #mapaEstaciones { height: 520px; border-radius: 12px; border: 1px solid var(--border-color); }
+
+    /* Chips de capas (Enil): dos botones hermanos con divisor —
+       izquierda acerca el mapa (zoom), derecha alterna el ojo. */
+    .capa-chip {
+        display: inline-flex;
+        align-items: stretch;
+        border-radius: 50rem;
+        overflow: hidden;
+        font-size: 0.8em;
+        border: 1px solid var(--bs-border-color);
+        background: var(--bs-body-bg);
+    }
+    .capa-chip-visible { border-left: 3px solid; }
+    .capa-chip button {
+        border: 0;
+        background: transparent;
+        color: inherit;
+        padding: 0.35em 0.6em;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35em;
+        cursor: pointer;
+    }
+    .capa-chip button:disabled { cursor: default; }
+    .capa-chip button:not(:disabled):hover { background: rgba(127, 127, 127, 0.18); }
+    .capa-chip-div {
+        width: 1px;
+        background: var(--bs-border-color);
+        margin: 0.25em 0;
+    }
+    .capa-chip-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        display: inline-block;
+        flex-shrink: 0;
+    }
+    .capa-chip-oculta button { opacity: 0.6; }
 </style>
 {% endblock %}
 
@@ -160,6 +198,7 @@
         // B2: capas GeoJSON (ANPs, cuencas...) bajo los marcadores.
         const urlCapas = "{% url 'core:capas-json' trap_project.pk %}";
         let grupoCapas = null;
+        let limitesPorCapa = {};  // id -> LatLngBounds (sobrevive al ojito)
 
         function dibujarCapas() {
             fetch(urlCapas)
@@ -168,7 +207,7 @@
                     if (grupoCapas) mapa.removeLayer(grupoCapas);
                     grupoCapas = L.layerGroup();
                     datos.capas.forEach((capa) => {
-                        L.geoJSON(capa.geojson, {
+                        const capaPintada = L.geoJSON(capa.geojson, {
                             style: {
                                 color: capa.color,
                                 weight: 2,
@@ -180,11 +219,22 @@
                                 layer.bindPopup(`<strong>${nombre}</strong><br><span style="color:${capa.color}">●</span> ${capa.nombre}`);
                             },
                         }).addTo(grupoCapas);
+                        try { limitesPorCapa[capa.id] = capaPintada.getBounds(); } catch (e) {}
                     });
                     grupoCapas.addTo(mapa);
                 });
         }
         dibujarCapas();
+
+        // Chip: clic en el nombre → zoom a la capa (fitBounds, como el
+        // "ver en el mapa" de las estaciones). Listener delegado porque
+        // los chips se re-renderizan por HTMX.
+        document.getElementById("capasChips").addEventListener("click", function (ev) {
+            const boton = ev.target.closest("[data-zoom]");
+            if (!boton || boton.disabled) return;
+            const limites = limitesPorCapa[boton.dataset.zoom];
+            if (limites) mapa.flyToBounds(limites, { padding: [30, 30] });
+        });
 
         function dibujarEstaciones() {
             fetch(urlJson)
