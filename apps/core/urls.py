@@ -135,6 +135,11 @@ urlpatterns = [
         name="capas-cuerpo",
     ),
     path(
+        "proyectos/<int:pk>/capas/json/",
+        views.capas_json,
+        name="capas-json",
+    ),
+    path(
         "proyectos/<int:pk>/capas/chips/",
         views.capas_chips,
         name="capas-chips",

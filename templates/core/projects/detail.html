@@ -157,6 +157,35 @@
 
         let marcadores = {};  // id de estación -> marcador
 
+        // B2: capas GeoJSON (ANPs, cuencas...) bajo los marcadores.
+        const urlCapas = "{% url 'core:capas-json' trap_project.pk %}";
+        let grupoCapas = null;
+
+        function dibujarCapas() {
+            fetch(urlCapas)
+                .then((r) => r.json())
+                .then((datos) => {
+                    if (grupoCapas) mapa.removeLayer(grupoCapas);
+                    grupoCapas = L.layerGroup();
+                    datos.capas.forEach((capa) => {
+                        L.geoJSON(capa.geojson, {
+                            style: {
+                                color: capa.color,
+                                weight: 2,
+                                fillColor: capa.color,
+                                fillOpacity: 0.15,
+                            },
+                            onEachFeature: function (feature, layer) {
+                                const nombre = (feature.properties && (feature.properties.nombre || feature.properties.NOMBRE || feature.properties.name)) || capa.nombre;
+                                layer.bindPopup(`<strong>${nombre}</strong><br><span style="color:${capa.color}">●</span> ${capa.nombre}`);
+                            },
+                        }).addTo(grupoCapas);
+                    });
+                    grupoCapas.addTo(mapa);
+                });
+        }
+        dibujarCapas();
+
         function dibujarEstaciones() {
             fetch(urlJson)
                 .then((r) => r.json())
@@ -240,6 +269,7 @@
                 target: "#capasChips",
                 swap: "innerHTML",
             });
+            dibujarCapas();  // B2: el mapa también repinta
         });
 
         // Toasts de éxito (como en projectCWL, sin jQuery)

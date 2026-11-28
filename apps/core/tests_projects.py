@@ -1701,3 +1701,61 @@ class CapasMapaTests(BaseConMiembro):
             ).status_code,
             404,
         )
+
+    def test_capas_json_solo_visibles_con_geometria(self):
+        """B2: el endpoint alimenta el mapa — solo capas visibles, con su
+        color y su GeoJSON parseado."""
+        import json as _json
+
+        from .models import CapaMapa
+
+        self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "Visible", "archivo": geojson_prueba()},
+        )
+        capa = self.trap.capas_mapa.get()
+        self.client.post(
+            reverse("core:capa-toggle", kwargs={"pk": self.trap.pk, "capa_pk": capa.pk})
+        )
+        # Oculta → el mapa no la recibe
+        respuesta = self.client.get(
+            reverse("core:capas-json", kwargs={"pk": self.trap.pk})
+        )
+        self.assertEqual(respuesta.json()["capas"], [])
+
+        self.client.post(
+            reverse("core:capa-toggle", kwargs={"pk": self.trap.pk, "capa_pk": capa.pk})
+        )
+        respuesta = self.client.get(
+            reverse("core:capas-json", kwargs={"pk": self.trap.pk})
+        )
+        datos = respuesta.json()["capas"]
+        self.assertEqual(len(datos), 1)
+        self.assertEqual(datos[0]["nombre"], "Visible")
+        self.assertIn(capa.color, [d["color"] for d in datos])
+        self.assertEqual(datos[0]["geojson"]["type"], "FeatureCollection")
+
+    def test_capas_json_archivo_corrupto_no_tumba_el_mapa(self):
+        """Un archivo ilegible se salta; el resto del mapa vive."""
+        from django.core.files.base import ContentFile
+
+        from .models import CapaMapa
+
+        rota = CapaMapa(trap_project=self.trap, nombre="Rota", color="#000000")
+        rota.archivo.save("rota.geojson", ContentFile(b"esto no es json"), save=True)
+        respuesta = self.client.get(
+            reverse("core:capas-json", kwargs={"pk": self.trap.pk})
+        )
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json()["capas"], [])
+
+    def test_capas_json_hostil(self):
+        atacante = User.objects.create_user("atacante_json", password="Bosque2026!denso")
+        ProjectMembership.objects.create(
+            user=atacante, project=self.tenant, role="member"
+        )
+        url = reverse("core:capas-json", kwargs={"pk": self.trap.pk})
+        self.client.logout()
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(atacante)
+        self.assertEqual(self.client.get(url).status_code, 404)

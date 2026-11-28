@@ -840,6 +840,28 @@ def stations_json(request, pk):
     return JsonResponse({"stations": estaciones})
 
 
+@project_member_required()
+def capas_json(request, pk):
+    """B2: capas VISIBLES para pintar sobre el mapa (id, color, GeoJSON).
+
+    Un archivo corrupto no tumba el mapa: la capa se salta con su motivo.
+    """
+    import json as _json
+
+    trap = _trap_project_con_acceso(request, pk)
+    capas = []
+    for capa in trap.capas_mapa.filter(visible=True).order_by("created_at"):
+        try:
+            with capa.archivo.open("r") as f:
+                geojson = _json.load(f)
+        except (ValueError, OSError):
+            continue
+        capas.append(
+            {"id": capa.pk, "nombre": capa.nombre, "color": capa.color, "geojson": geojson}
+        )
+    return JsonResponse({"capas": capas})
+
+
 # --- F2.3: Detalle de estación + subida de registros ------------------------
 
 
