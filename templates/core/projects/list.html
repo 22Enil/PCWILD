@@ -2,6 +2,22 @@
 
 {% block title %}Mis proyectos — {{ project.name|default:"PCWILD" }}{% endblock %}
 
+{% block extra_head %}
+<style>
+    /* Elevación al pasar el cursor (hover lift): copia verbatim del
+       proyecto viejo (projectCWL, .projectCard:hover) — SOLO el
+       movimiento; el estilo de las tarjetas queda intacto (Enil). */
+    #proyectosGrid .card {
+        transition: transform 0.2s, box-shadow 0.2s;
+    }
+    #proyectosGrid .card:hover {
+        transform: translateY(-3px);
+        /* !important: la utilidad .shadow-sm de Bootstrap pisa sombras sin él */
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25) !important;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <section class="py-5">
     <div class="container">
@@ -18,7 +34,7 @@
         </div>
 
         {% if trap_projects %}
-            <div class="row g-4">
+            <div class="row g-4" id="proyectosGrid">
                 {% for trap in trap_projects %}
                     <div class="col-md-6 col-lg-4">
                         <div class="card h-100 shadow-sm">
