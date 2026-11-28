@@ -1,9 +1,9 @@
 """Filtro de fecha según las preferencias del proyecto (solo pantalla).
 
-El mes siempre viaja como palabra ("29 Oct") para no ser ambiguo; el
-usuario elige el orden (DD-MM / MM-DD) y el reloj (24 h / 12 h). El CSV
-científico NO usa este filtro: conserva su formato fijo por
-reproducibilidad (acuerdo del acta, T4 2026-11-28).
+Tres preferencias componen el formato: orden (DD-MM / MM-DD), reloj
+(24 h / 12 h) y mes (letra / número). El CSV científico NO usa este
+filtro: conserva su formato numérico fijo por reproducibilidad
+(acuerdo del acta, T4 2026-11-28).
 """
 from django import template
 from django.template.defaultfilters import date as filtro_date
@@ -12,10 +12,15 @@ from django.utils import timezone as tz
 register = template.Library()
 
 CADENAS = {
-    ("dd-mm-aaaa", "24h"): "d M Y H:i",
-    ("dd-mm-aaaa", "12h"): "d M Y g:i A",
-    ("mm-dd-aaaa", "24h"): "M d Y H:i",
-    ("mm-dd-aaaa", "12h"): "M d Y g:i A",
+    # (orden, reloj, mes) -> cadena de formato
+    ("dd-mm-aaaa", "24h", "letra"): "d M Y H:i",
+    ("dd-mm-aaaa", "24h", "numero"): "d-m-Y H:i",
+    ("dd-mm-aaaa", "12h", "letra"): "d M Y g:i A",
+    ("dd-mm-aaaa", "12h", "numero"): "d-m-Y g:i A",
+    ("mm-dd-aaaa", "24h", "letra"): "M d Y H:i",
+    ("mm-dd-aaaa", "24h", "numero"): "m-d-Y H:i",
+    ("mm-dd-aaaa", "12h", "letra"): "M d Y g:i A",
+    ("mm-dd-aaaa", "12h", "numero"): "m-d-Y g:i A",
 }
 
 
@@ -27,6 +32,7 @@ def fecha_proyecto(valor, project):
         (
             getattr(project, "formato_fecha", "dd-mm-aaaa"),
             getattr(project, "formato_hora", "24h"),
+            getattr(project, "formato_mes", "letra"),
         ),
         "d M Y H:i",
     )

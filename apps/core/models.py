@@ -275,6 +275,13 @@ class TrapProject(models.Model):
     formato_hora = models.CharField(
         max_length=3, choices=FORMATO_HORA_CHOICES, default="24h"
     )
+    FORMATO_MES_CHOICES = [
+        ("letra", "Letra (29 Oct 2026)"),
+        ("numero", "Número (29-10-2026)"),
+    ]
+    formato_mes = models.CharField(
+        max_length=6, choices=FORMATO_MES_CHOICES, default="letra"
+    )
 
     # Zona horaria del estudio: se GUARDA desde hoy (decisión de datos,
     # no de lógica) para no re-preguntarla cuando la plataforma soporte

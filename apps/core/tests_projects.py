@@ -119,7 +119,6 @@ class WizardTests(BaseConMiembro):
                 {
                     "sampling_type": "sistematico",
                     "stations_count": "8",
-                    "duration_days": "120",
                     "check_interval": "30",
                     "study_objective": "Abundancia de mamíferos medianos",
                 },
@@ -132,6 +131,7 @@ class WizardTests(BaseConMiembro):
                     "use_ai": "on",
                     "formato_fecha": "dd-mm-aaaa",
                     "formato_hora": "24h",
+                    "formato_mes": "letra",
                     "zona_horaria": "America/Mexico_City",
                     "notes": "Primer ciclo",
                 },
@@ -580,6 +580,7 @@ class CatalogoEtiquetasTests(BaseConMiembro):
             {
                 "formato_fecha": "dd-mm-aaaa",
                 "formato_hora": "24h",
+                "formato_mes": "letra",
                 "zona_horaria": "America/Mexico_City",
             },
             follow=True,
@@ -1431,18 +1432,23 @@ class FormatoFechaProyectoTests(BaseConMiembro):
 
         momento = datetime(2026, 10, 29, 22, 29)
         casos = {
-            ("dd-mm-aaaa", "24h"): "29 Oct 2026 22:29",
-            ("dd-mm-aaaa", "12h"): "29 Oct 2026 10:29",
-            ("mm-dd-aaaa", "24h"): "Oct 29 2026 22:29",
-            ("mm-dd-aaaa", "12h"): "Oct 29 2026 10:29",
+            ("dd-mm-aaaa", "24h", "letra"): "29 Oct 2026 22:29",
+            ("dd-mm-aaaa", "24h", "numero"): "29-10-2026 22:29",
+            ("dd-mm-aaaa", "12h", "letra"): "29 Oct 2026 10:29",
+            ("dd-mm-aaaa", "12h", "numero"): "29-10-2026 10:29",
+            ("mm-dd-aaaa", "24h", "letra"): "Oct 29 2026 22:29",
+            ("mm-dd-aaaa", "24h", "numero"): "10-29-2026 22:29",
+            ("mm-dd-aaaa", "12h", "letra"): "Oct 29 2026 10:29",
+            ("mm-dd-aaaa", "12h", "numero"): "10-29-2026 10:29",
         }
-        for (fecha_fmt, hora_fmt), esperado in casos.items():
+        for (fecha_fmt, hora_fmt, mes_fmt), esperado in casos.items():
             self.trap.formato_fecha = fecha_fmt
             self.trap.formato_hora = hora_fmt
+            self.trap.formato_mes = mes_fmt
             resultado = fecha_proyecto(momento, self.trap)
             self.assertTrue(
                 resultado.startswith(esperado),
-                f"{fecha_fmt}+{hora_fmt} dio «{resultado}», se esperaba «{esperado}…»",
+                f"{fecha_fmt}+{hora_fmt}+{mes_fmt} dio «{resultado}», se esperaba «{esperado}…»",
             )
 
     def test_filtro_sin_fecha_devuelve_vacio(self):
@@ -1460,6 +1466,7 @@ class FormatoFechaProyectoTests(BaseConMiembro):
             {
                 "formato_fecha": "mm-dd-aaaa",
                 "formato_hora": "12h",
+                "formato_mes": "numero",
                 "zona_horaria": "America/Bogota",
             },
             follow=True,
@@ -1467,6 +1474,7 @@ class FormatoFechaProyectoTests(BaseConMiembro):
         trap = TrapProject.objects.get(name="Americano")
         self.assertEqual(trap.formato_fecha, "mm-dd-aaaa")
         self.assertEqual(trap.formato_hora, "12h")
+        self.assertEqual(trap.formato_mes, "numero")
         self.assertEqual(trap.zona_horaria, "America/Bogota")
 
     def test_zona_horaria_default_mexico_gmt_menos_6(self):

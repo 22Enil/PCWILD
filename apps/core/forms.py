@@ -55,7 +55,7 @@ class Paso1Form(PasoWizardForm):
         required=False,
         widget=forms.DateInput(attrs={"type": "date"}),
     )
-    cover_image = forms.ImageField(label="Imagen de portada (opcional)", required=False)
+    cover_image = forms.ImageField(label="Imagen de portada", required=False)
 
     def __init__(self, *args, tenant=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -123,9 +123,6 @@ class Paso3Form(PasoWizardForm):
     stations_count = forms.IntegerField(
         label="N.º de estaciones previstas", min_value=0, required=False
     )
-    duration_days = forms.IntegerField(
-        label="Duración del estudio (días)", min_value=0, required=False
-    )
     check_interval = forms.IntegerField(
         label="Intervalo de revisión (días)", min_value=0, required=False
     )
@@ -156,6 +153,13 @@ class Paso4Form(PasoWizardForm):
         label="Formato de hora",
         choices=TrapProject.FORMATO_HORA_CHOICES,
         initial="24h",
+    )
+    formato_mes = forms.ChoiceField(
+        label="Mes",
+        choices=TrapProject.FORMATO_MES_CHOICES,
+        initial="letra",
+        help_text="Cómo se muestra el mes en las fechas del proyecto "
+        "(solo en pantalla).",
     )
     zona_horaria = forms.ChoiceField(
         label="Zona horaria del estudio",
