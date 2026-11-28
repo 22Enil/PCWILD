@@ -132,6 +132,7 @@ class WizardTests(BaseConMiembro):
                     "use_ai": "on",
                     "formato_fecha": "dd-mm-aaaa",
                     "formato_hora": "24h",
+                    "zona_horaria": "America/Mexico_City",
                     "notes": "Primer ciclo",
                 },
                 follow=True,
@@ -576,7 +577,11 @@ class CatalogoEtiquetasTests(BaseConMiembro):
         self.client.post(url_paso(3), {})
         self.client.post(
             url_paso(4),
-            {"formato_fecha": "dd-mm-aaaa", "formato_hora": "24h"},
+            {
+                "formato_fecha": "dd-mm-aaaa",
+                "formato_hora": "24h",
+                "zona_horaria": "America/Mexico_City",
+            },
             follow=True,
         )
         from .models import Label
@@ -1452,12 +1457,22 @@ class FormatoFechaProyectoTests(BaseConMiembro):
         self.client.post(url_paso(3), {})
         self.client.post(
             url_paso(4),
-            {"formato_fecha": "mm-dd-aaaa", "formato_hora": "12h"},
+            {
+                "formato_fecha": "mm-dd-aaaa",
+                "formato_hora": "12h",
+                "zona_horaria": "America/Bogota",
+            },
             follow=True,
         )
         trap = TrapProject.objects.get(name="Americano")
         self.assertEqual(trap.formato_fecha, "mm-dd-aaaa")
         self.assertEqual(trap.formato_hora, "12h")
+        self.assertEqual(trap.zona_horaria, "America/Bogota")
+
+    def test_zona_horaria_default_mexico_gmt_menos_6(self):
+        """El default es la zona GMT-06:00 (Ciudad de México) y hoy es
+        dormante: nada la lee, solo se guarda (decisión de datos)."""
+        self.assertEqual(self.trap.zona_horaria, "America/Mexico_City")
 
     def test_proyectos_existentes_por_defecto_internacional(self):
         self.assertEqual(self.trap.formato_fecha, "dd-mm-aaaa")

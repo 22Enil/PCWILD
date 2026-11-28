@@ -2,6 +2,19 @@
 
 {% block title %}Crear proyecto (paso {{ paso_actual }}/{{ total_pasos }}) — {{ project.name|default:"PCWILD" }}{% endblock %}
 
+{% block extra_head %}
+<style>
+    /* Misma receta del wizard de registro (Enil): caja A igual, campos
+       en columna centrada. Las cajas de texto largas (Descripción,
+       Objetivo, Notas) conservan el ancho completo — a él le gustan así. */
+    .wizardCampos .mb-3:not(:has(textarea)) {
+        max-width: 440px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <section class="py-5">
     <div class="container" style="max-width: 720px;">
@@ -32,7 +45,7 @@
                     </div>
                 {% endif %}
 
-                <form method="post" enctype="multipart/form-data" novalidate>
+                <form method="post" enctype="multipart/form-data" novalidate class="wizardCampos">
                     {% csrf_token %}
 
                     {% if paso_actual == 1 %}

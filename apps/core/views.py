@@ -520,6 +520,7 @@ class TrapProjectWizardView(ProjectMemberRequiredMixin, View):
                 allow_bulk_upload=paso4.get("allow_bulk_upload", False),
                 formato_fecha=paso4.get("formato_fecha", "dd-mm-aaaa"),
                 formato_hora=paso4.get("formato_hora", "24h"),
+                zona_horaria=paso4.get("zona_horaria", "America/Mexico_City"),
                 notes=paso4.get("notes") or "",
             )
             TrapProjectAccess.objects.create(

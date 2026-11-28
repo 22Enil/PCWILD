@@ -276,6 +276,26 @@ class TrapProject(models.Model):
         max_length=3, choices=FORMATO_HORA_CHOICES, default="24h"
     )
 
+    # Zona horaria del estudio: se GUARDA desde hoy (decisión de datos,
+    # no de lógica) para no re-preguntarla cuando la plataforma soporte
+    # zonas por proyecto. Dormante: nada la lee todavía.
+    ZONA_HORARIA_CHOICES = [
+        ("America/Mexico_City", "GMT-06:00 · Ciudad de México"),
+        ("America/Costa_Rica", "GMT-06:00 · Costa Rica"),
+        ("America/Guatemala", "GMT-06:00 · Guatemala"),
+        ("America/Bogota", "GMT-05:00 · Bogotá"),
+        ("America/Lima", "GMT-05:00 · Lima"),
+        ("America/New_York", "GMT-05:00 · Nueva York"),
+        ("America/Santiago", "GMT-04:00 · Santiago"),
+        ("America/Sao_Paulo", "GMT-03:00 · São Paulo"),
+        ("America/Los_Angeles", "GMT-08:00 · Los Ángeles"),
+        ("Europe/Madrid", "GMT+01:00 · Madrid"),
+        ("UTC", "UTC"),
+    ]
+    zona_horaria = models.CharField(
+        max_length=32, choices=ZONA_HORARIA_CHOICES, default="America/Mexico_City"
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

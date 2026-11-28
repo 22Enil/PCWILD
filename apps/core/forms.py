@@ -157,6 +157,14 @@ class Paso4Form(PasoWizardForm):
         choices=TrapProject.FORMATO_HORA_CHOICES,
         initial="24h",
     )
+    zona_horaria = forms.ChoiceField(
+        label="Zona horaria del estudio",
+        choices=TrapProject.ZONA_HORARIA_CHOICES,
+        initial="America/Mexico_City",
+        help_text="Por ahora solo se guarda: las fechas del proyecto siguen "
+        "manejándose en la zona general. Se usará cuando la plataforma "
+        "soporte zonas por proyecto.",
+    )
     notes = forms.CharField(
         label="Notas", widget=forms.Textarea(attrs={"rows": 3}), required=False
     )
