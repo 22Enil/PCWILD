@@ -1,0 +1,123 @@
+{% load static %}
+{# Parcial HTMX del cuerpo del modal de capas (comentario de una línea) #}
+{% comment %}
+El wrapper capasCuerpo vive DENTRO del parcial para sobrevivir a los
+swaps outerHTML consecutivos (lección de cortes, T1).
+{% endcomment %}
+
+<div id="capasCuerpo">
+
+    {% if form.non_field_errors %}
+        <div class="alert alert-danger py-2" role="alert">
+            {% for error in form.non_field_errors %}{{ error }}<br>{% endfor %}
+        </div>
+    {% endif %}
+
+    {% if editando_pk %}
+        <h3 class="h6 mb-3">Editar capa</h3>
+        <form method="post" enctype="multipart/form-data"
+              hx-post="{% url 'core:capa-editar' trap_project.pk editando_pk %}"
+              hx-target="#capasCuerpo" hx-swap="outerHTML" novalidate>
+            {% csrf_token %}
+            <div class="mb-2">
+                <label for="id_capa_nombre_edit" class="form-label">Nombre <span class="text-danger">*</span></label>
+                <input type="text" id="id_capa_nombre_edit" name="nombre" maxlength="150" required
+                       class="form-control{% if form.nombre.errors %} is-invalid{% endif %}"
+                       value="{{ form.nombre.value|default:'' }}">
+                {% for error in form.nombre.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="mb-3">
+                <label for="id_capa_archivo_edit" class="form-label">Archivo GeoJSON</label>
+                <input type="file" id="id_capa_archivo_edit" name="archivo" accept=".geojson,.json"
+                       class="form-control{% if form.archivo.errors %} is-invalid{% endif %}">
+                <div class="form-text">{{ form.archivo.help_text }}</div>
+                {% for error in form.archivo.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="d-flex justify-content-end gap-2 mb-3">
+                <a href="{% url 'core:capas-cuerpo' trap_project.pk %}"
+                   hx-get="{% url 'core:capas-cuerpo' trap_project.pk %}"
+                   hx-target="#capasCuerpo" hx-swap="outerHTML"
+                   class="btn btn-sm btn-outline-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-sm btn-primary">Guardar cambios</button>
+            </div>
+        </form>
+    {% else %}
+        <form method="post" enctype="multipart/form-data"
+              hx-post="{% url 'core:capa-crear' trap_project.pk %}"
+              hx-target="#capasCuerpo" hx-swap="outerHTML" novalidate>
+            {% csrf_token %}
+            <div class="mb-2">
+                <label for="id_capa_nombre" class="form-label">Nombre de la capa <span class="text-danger">*</span></label>
+                <input type="text" id="id_capa_nombre" name="nombre" maxlength="150" required autofocus
+                       class="form-control{% if form.nombre.errors %} is-invalid{% endif %}"
+                       value="{{ form.nombre.value|default:'' }}"
+                       placeholder="Ej. ANP Barranca de Cupatitzio">
+                {% for error in form.nombre.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <div class="mb-3">
+                <label for="id_capa_archivo" class="form-label">Archivo GeoJSON <span class="text-danger">*</span></label>
+                <input type="file" id="id_capa_archivo" name="archivo" accept=".geojson,.json" required
+                       class="form-control{% if form.archivo.errors %} is-invalid{% endif %}">
+                <div class="form-text">{{ form.archivo.help_text }}</div>
+                {% for error in form.archivo.errors %}
+                    <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
+            </div>
+            <button type="submit" class="btn btn-primary w-100 mb-1">
+                <i class="bi bi-plus-circle"></i> Añadir capa
+            </button>
+        </form>
+    {% endif %}
+
+    <h3 class="h6 mt-4 mb-2">Capas del proyecto ({{ capas|length }})</h3>
+
+    {% if capas %}
+        <ul class="list-group list-group-flush">
+            {% for capa in capas %}
+                <li class="list-group-item d-flex justify-content-between align-items-center px-2">
+                    <div class="d-flex align-items-center gap-2 text-truncate">
+                        <span class="rounded-circle d-inline-block flex-shrink-0"
+                              style="width: 12px; height: 12px; background-color: {{ capa.color }};"
+                              title="Color de la capa"></span>
+                        <span class="text-truncate" title="{{ capa.nombre }}">{{ capa.nombre }}</span>
+                        {% if not capa.visible %}
+                            <i class="bi bi-eye-slash text-soft" title="Oculta en el mapa"></i>
+                        {% endif %}
+                    </div>
+                    <div class="text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                title="{{ capa.visible|yesno:'Ocultar en el mapa,Mostrar en el mapa' }}"
+                                hx-post="{% url 'core:capa-toggle' trap_project.pk capa.pk %}"
+                                hx-target="#capasCuerpo" hx-swap="outerHTML">
+                            <i class="bi {{ capa.visible|yesno:'bi-eye,bi-eye-slash' }}"></i>
+                        </button>
+                        <a href="{% url 'core:capas-cuerpo' trap_project.pk %}?editar={{ capa.pk }}"
+                           hx-get="{% url 'core:capas-cuerpo' trap_project.pk %}?editar={{ capa.pk }}"
+                           hx-target="#capasCuerpo" hx-swap="outerHTML"
+                           class="btn btn-sm btn-outline-primary" title="Editar capa">
+                            <i class="bi bi-pencil"></i>
+                        </a>
+                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                title="Borrar capa"
+                                hx-post="{% url 'core:capa-borrar' trap_project.pk capa.pk %}"
+                                hx-target="#capasCuerpo" hx-swap="outerHTML"
+                                hx-confirm="¿Borrar la capa «{{ capa.nombre }}»? Su archivo se elimina del servidor.">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p class="text-soft small mb-0">
+            Aún no hay capas. Sube el GeoJSON de un ANP, cuenca o ejido para verlo sobre el mapa.
+        </p>
+    {% endif %}
+
+</div>

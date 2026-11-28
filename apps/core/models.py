@@ -730,6 +730,62 @@ class Detection(models.Model):
         return self.captured_at
 
 
+def capa_mapa_path(instance, filename):
+    nombre = clean_name(instance.trap_project.name)
+    return f"{instance.trap_project.project.slug}/capas/{nombre}/{filename}"
+
+
+# B1 (acta T4 2026-11-28): paleta fija de capas — una capa nueva toma el
+# siguiente color libre; el selector de color queda para una vuelta futura.
+PALETA_CAPAS = [
+    "#2e7d32",  # verde bosque
+    "#1565c0",  # azul
+    "#e08e00",  # ocre
+    "#7b1fa2",  # morado
+    "#ad1457",  # guinda
+    "#00838f",  # verde azulado
+]
+
+
+class CapaMapa(models.Model):
+    """Capa GeoJSON sobre el mapa del proyecto (ANP, cuenca, ejido...).
+
+    Un proyecto tiene varias capas; cada una vive en su archivo .geojson
+    validado y lleva un color de la paleta. `visible` gobierna el ojito.
+    """
+
+    trap_project = models.ForeignKey(
+        TrapProject, on_delete=models.CASCADE, related_name="capas_mapa"
+    )
+    nombre = models.CharField(max_length=150)
+    archivo = models.FileField(upload_to=capa_mapa_path)
+    color = models.CharField(max_length=7, default=PALETA_CAPAS[0])
+    visible = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "capa del mapa"
+        verbose_name_plural = "capas del mapa"
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"{self.nombre} ({self.trap_project.name})"
+
+    @classmethod
+    def siguiente_color(cls, trap_project):
+        """El primer color de la paleta que el proyecto no usa; si agota,
+        vuelve a empezar (los proyectos reales no llegan a 6 capas)."""
+        usados = set(
+            cls.objects.filter(trap_project=trap_project).values_list(
+                "color", flat=True
+            )
+        )
+        for color in PALETA_CAPAS:
+            if color not in usados:
+                return color
+        return PALETA_CAPAS[0]
+
+
 class Corte(models.Model):
     """Corte (tanda) de una estación: ventana de fechas + offset de reloj.
 

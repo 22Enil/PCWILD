@@ -1510,3 +1510,194 @@ class FormatoFechaProyectoTests(BaseConMiembro):
         )
         self.assertContains(response, "Oct 29 2026")
         self.assertNotContains(response, "29 Oct 2026")
+
+
+def geojson_prueba(nombre="anp_prueba.geojson"):
+    """GeoJSON mínimo y válido: un polígono alrededor de Morelia."""
+    import json
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    contenido = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"nombre": "ANP de prueba"},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [
+                        [
+                            [-102.10, 19.38],
+                            [-102.05, 19.38],
+                            [-102.05, 19.45],
+                            [-102.10, 19.45],
+                            [-102.10, 19.38],
+                        ]
+                    ],
+                },
+            }
+        ],
+    }
+    return SimpleUploadedFile(
+        nombre, json.dumps(contenido).encode(), content_type="application/geo+json"
+    )
+
+
+class CapasMapaTests(BaseConMiembro):
+    """B1: subir/listar/editar/borrar/ojear capas GeoJSON por proyecto."""
+
+    def setUp(self):
+        super().setUp()
+        self.trap = TrapProject.objects.create(
+            project=self.tenant,
+            created_by=self.usuario,
+            name="ProyectoCapas",
+            project_type="monitoreo",
+        )
+        self.url_detalle = reverse("core:project-detail", kwargs={"pk": self.trap.pk})
+        self.url_cuerpo = reverse("core:capas-cuerpo", kwargs={"pk": self.trap.pk})
+
+    def test_crear_capa_valida_con_color_de_paleta(self):
+        response = self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "ANP Barranca", "archivo": geojson_prueba()},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 200)
+        capa = self.trap.capas_mapa.get()
+        self.assertEqual(capa.nombre, "ANP Barranca")
+        self.assertTrue(capa.archivo)
+        self.assertTrue(capa.visible)
+        from .models import PALETA_CAPAS
+
+        self.assertIn(capa.color, PALETA_CAPAS)
+        # El cuerpo trae la capa listada con su puntito de color
+        self.assertContains(response, capa.nombre)
+        self.assertContains(response, capa.color)
+
+    def test_dos_capas_reciben_colores_distintos(self):
+        from .models import CapaMapa
+
+        for nombre in ("Capa Uno", "Capa Dos"):
+            self.client.post(
+                reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+                {"nombre": nombre, "archivo": geojson_prueba()},
+            )
+        colores = set(CapaMapa.objects.values_list("color", flat=True))
+        self.assertEqual(len(colores), 2)
+
+    def test_archivo_no_geojson_rechazado(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        # JSON válido pero sin estructura GeoJSON
+        falso = SimpleUploadedFile(
+            "falso.geojson", b'{"type": "Tabla", "datos": []}', content_type="application/json"
+        )
+        inicial = self.trap.capas_mapa.count()
+        response = self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "Falsa", "archivo": falso},
+        )
+        self.assertContains(response, "No parece GeoJSON")
+        self.assertEqual(self.trap.capas_mapa.count(), inicial)
+
+    def test_extension_incorrecta_rechazada(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        respuesta_csv = SimpleUploadedFile("anp.csv", b"a,b\n1,2", content_type="text/csv")
+        response = self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "CSV", "archivo": respuesta_csv},
+        )
+        self.assertContains(response, "Solo archivos .geojson")
+
+    def test_editar_renombra_y_conserva_archivo_sin_nuevo(self):
+        self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "Original", "archivo": geojson_prueba()},
+        )
+        capa = self.trap.capas_mapa.get()
+        ruta = capa.archivo.name
+        self.client.post(
+            reverse("core:capa-editar", kwargs={"pk": self.trap.pk, "capa_pk": capa.pk}),
+            {"nombre": "Renombrada"},
+        )
+        capa.refresh_from_db()
+        self.assertEqual(capa.nombre, "Renombrada")
+        self.assertEqual(capa.archivo.name, ruta)  # sin archivo nuevo, conserva
+
+    def test_toggle_y_borrar(self):
+        from .models import CapaMapa
+
+        self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "Efimera", "archivo": geojson_prueba()},
+        )
+        capa = self.trap.capas_mapa.get()
+        self.client.post(
+            reverse("core:capa-toggle", kwargs={"pk": self.trap.pk, "capa_pk": capa.pk})
+        )
+        capa.refresh_from_db()
+        self.assertFalse(capa.visible)
+
+        self.client.post(
+            reverse("core:capa-borrar", kwargs={"pk": self.trap.pk, "capa_pk": capa.pk})
+        )
+        self.assertFalse(CapaMapa.objects.exists())
+
+    def test_detalle_muestra_boton_y_chips(self):
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "🗺 Capas")
+        # Sin capas no hay chips (pero el contenedor existe para el refresh)
+        self.assertContains(response, 'id="capasChips"')
+
+    def test_chips_tras_crear(self):
+        self.client.post(
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            {"nombre": "VisibleEnChip", "archivo": geojson_prueba()},
+        )
+        response = self.client.get(
+            reverse("core:capas-chips", kwargs={"pk": self.trap.pk})
+        )
+        self.assertContains(response, "VisibleEnChip")
+
+    # -- La regla de la casa: cada endpoint nuevo, su trío hostil ----------
+
+    def test_accesos_hostiles(self):
+        atacante = User.objects.create_user("atacante_capas", password="Bosque2026!denso")
+        ProjectMembership.objects.create(
+            user=atacante, project=self.tenant, role="member"
+        )
+        urls = [
+            self.url_cuerpo,
+            reverse("core:capas-chips", kwargs={"pk": self.trap.pk}),
+            reverse("core:capa-crear", kwargs={"pk": self.trap.pk}),
+            reverse("core:capa-editar", kwargs={"pk": self.trap.pk, "capa_pk": 999}),
+            reverse("core:capa-borrar", kwargs={"pk": self.trap.pk, "capa_pk": 999}),
+            reverse("core:capa-toggle", kwargs={"pk": self.trap.pk, "capa_pk": 999}),
+        ]
+        # Anónimo → login
+        self.client.logout()
+        for url in urls:
+            respuesta = self.client.get(url)
+            self.assertEqual(respuesta.status_code, 302, url)
+            respuesta = self.client.post(url, {})
+            self.assertEqual(respuesta.status_code, 302, url)
+        # Atacante autenticado con SU proyecto → 404 (no revela)
+        ajeno = TrapProject.objects.create(
+            project=self.tenant,
+            created_by=atacante,
+            name="AjenoCapas",
+            project_type="monitoreo",
+        )
+        self.client.force_login(atacante)
+        self.assertEqual(
+            self.client.get(self.url_cuerpo).status_code, 404
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("core:capa-crear", kwargs={"pk": ajeno.pk + 100}), {}
+            ).status_code,
+            404,
+        )

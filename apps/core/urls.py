@@ -130,6 +130,36 @@ urlpatterns = [
         name="station-records-json",
     ),
     path(
+        "proyectos/<int:pk>/capas/",
+        views.capas_cuerpo,
+        name="capas-cuerpo",
+    ),
+    path(
+        "proyectos/<int:pk>/capas/chips/",
+        views.capas_chips,
+        name="capas-chips",
+    ),
+    path(
+        "proyectos/<int:pk>/capas/crear/",
+        views.capa_crear,
+        name="capa-crear",
+    ),
+    path(
+        "proyectos/<int:pk>/capas/<int:capa_pk>/editar/",
+        views.capa_editar,
+        name="capa-editar",
+    ),
+    path(
+        "proyectos/<int:pk>/capas/<int:capa_pk>/borrar/",
+        views.capa_borrar,
+        name="capa-borrar",
+    ),
+    path(
+        "proyectos/<int:pk>/capas/<int:capa_pk>/toggle/",
+        views.capa_toggle,
+        name="capa-toggle",
+    ),
+    path(
         "proyectos/<int:pk>/estaciones/<int:station_pk>/cortes/crear/",
         views.corte_create,
         name="corte-create",

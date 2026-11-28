@@ -94,10 +94,21 @@
             <div class="col-lg-8">
                 <div class="card shadow-sm">
                     <div class="card-body">
-                        <h2 class="h6 card-title mb-3">
-                            <i class="bi bi-geo-alt"></i> Estaciones en el mapa —
-                            haz clic para elegir coordenadas
-                        </h2>
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                            <h2 class="h6 card-title mb-0">
+                                <i class="bi bi-geo-alt"></i> Estaciones en el mapa —
+                                haz clic para elegir coordenadas
+                            </h2>
+                            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0"
+                                    data-bs-toggle="modal" data-bs-target="#modalCapas"
+                                    title="Capas GeoJSON sobre el mapa">
+                                🗺 Capas
+                            </button>
+                        </div>
+                        <!-- Chips de capas (B1): nombre + color + ojito -->
+                        <div id="capasChips" class="d-flex flex-wrap gap-1 mb-2">
+                            {% include "core/projects/_capas_chips.html" %}
+                        </div>
                         <div id="mapaEstaciones"></div>
                     </div>
                 </div>
@@ -110,6 +121,23 @@
 
     </div>
 </section>
+
+<!-- B1: modal de capas GeoJSON (patrón cortes: cuerpo HTMX) -->
+<div class="modal fade" id="modalCapas" tabindex="-1" aria-labelledby="tituloModalCapas" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h6" id="tituloModalCapas">
+                    🗺 Capas del mapa
+                </h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="capasModalCuerpo">
+                <p class="text-soft small mb-0">Cargando…</p>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -197,6 +225,22 @@
 
         // Tras crear/borrar por HTMX (cabecera HX-Trigger), refresca los marcadores
         document.body.addEventListener("stations:changed", dibujarEstaciones);
+
+        // B1: el modal de capas refresca su cuerpo al abrirse (patrón cortes)
+        document.getElementById("modalCapas")?.addEventListener("shown.bs.modal", function () {
+            htmx.ajax("GET", "{% url 'core:capas-cuerpo' trap_project.pk %}", {
+                target: "#capasModalCuerpo",
+                swap: "innerHTML",
+            });
+        });
+
+        // B1: capa creada/editada/borrada/ojeada → refrescar los chips del mapa
+        document.body.addEventListener("capas:changed", function () {
+            htmx.ajax("GET", "{% url 'core:capas-chips' trap_project.pk %}", {
+                target: "#capasChips",
+                swap: "innerHTML",
+            });
+        });
 
         // Toasts de éxito (como en projectCWL, sin jQuery)
         const toast = Swal.mixin({

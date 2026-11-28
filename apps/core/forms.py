@@ -3,6 +3,7 @@
 Cada paso se valida por completo en el servidor; el wizard (views) solo
 avanza con datos limpios y crea el proyecto al final en una transacción.
 """
+import json
 import os
 import uuid
 from datetime import timedelta
@@ -459,6 +460,61 @@ class CorreccionRelojForm(forms.Form):
                 "La corrección resulta en cero: revisa las fechas (o usa Quitar)."
             )
         return limpio
+
+
+class CapaMapaForm(forms.Form):
+    """Añadir (o editar) una capa GeoJSON del mapa del proyecto.
+
+    La validación es de verdad: extensión, peso y QUE SEA GeoJSON
+    (FeatureCollection, Feature o geometría suelta). Editar sin archivo
+    nuevo conserva el actual (patrón del hero).
+    """
+
+    nombre = forms.CharField(label="Nombre de la capa", max_length=150)
+    archivo = forms.FileField(
+        label="Archivo GeoJSON", required=False, help_text=".geojson o .json, máx. 2 MB"
+    )
+
+    def __init__(self, *args, requiere_archivo=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.requiere_archivo = requiere_archivo
+        if not requiere_archivo:
+            self.fields["archivo"].help_text = (
+                "Opcional: sin archivo nuevo se conserva el actual"
+            )
+
+    def clean_archivo(self):
+        archivo = self.cleaned_data.get("archivo")
+        if not archivo:
+            if self.requiere_archivo:
+                raise forms.ValidationError("Sube un archivo .geojson")
+            return archivo
+        ext = os.path.splitext(archivo.name)[1].lower()
+        if ext not in (".geojson", ".json"):
+            raise forms.ValidationError("Solo archivos .geojson o .json")
+        if archivo.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("Máximo 2 MB")
+        try:
+            contenido = json.load(archivo)
+        except (ValueError, UnicodeDecodeError):
+            raise forms.ValidationError("El archivo no es JSON válido")
+        finally:
+            archivo.seek(0)
+        tipo = contenido.get("type") if isinstance(contenido, dict) else None
+        if tipo == "FeatureCollection":
+            if not isinstance(contenido.get("features"), list):
+                raise forms.ValidationError("El FeatureCollection no trae features")
+        elif tipo == "Feature":
+            if "geometry" not in contenido:
+                raise forms.ValidationError("El Feature no trae geometry")
+        elif tipo in ("Point", "MultiPoint", "LineString", "MultiLineString",
+                      "Polygon", "MultiPolygon", "GeometryCollection"):
+            pass  # geometría suelta: válida para Leaflet
+        else:
+            raise forms.ValidationError(
+                "No parece GeoJSON: se esperaba FeatureCollection, Feature o una geometría"
+            )
+        return archivo
 
 
 class FuenteCorteForm(forms.Form):

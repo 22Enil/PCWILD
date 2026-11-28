@@ -629,6 +629,8 @@ class TrapProjectDetailView(ProjectMemberRequiredMixin, ProjectContextMixin, Det
         trap = context["trap_project"]
         context["stations"] = trap.stations.all().order_by("id")
         context["form"] = StationForm(trap_project=trap)
+        # B1: chips de capas bajo el encabezado del mapa
+        context["capas"] = trap.capas_mapa.all()
         # Colaboradores: encabezado adaptativo (creador gestiona, invitado sale)
         context["es_creador"] = trap.created_by == self.request.user
         context["es_colaborador"] = (
@@ -2708,3 +2710,100 @@ def station_records_json(request, pk, station_pk):
         "start_index": page.start_index(),
         "registros": registros,
     })
+
+
+# --- B1 (acta T4 2026-11-28): capas GeoJSON sobre el mapa del proyecto -------
+
+from .forms import CapaMapaForm  # noqa: E402
+from .models import CapaMapa  # noqa: E402
+
+
+def _render_capas(request, trap, form=None, editando_pk=None):
+    """Cuerpo del modal de capas: formulario + lista (patrón cortes)."""
+    return render(
+        request,
+        "core/projects/_capas_cuerpo.html",
+        {
+            "trap_project": trap,
+            "capas": trap.capas_mapa.all(),
+            "form": form or CapaMapaForm(),
+            "editando_pk": editando_pk,
+        },
+    )
+
+
+def _respuesta_capas(request, trap, form=None, editando_pk=None):
+    respuesta = _render_capas(request, trap, form, editando_pk)
+    respuesta["HX-Trigger"] = "capas:changed"
+    return respuesta
+
+
+@project_member_required()
+def capas_cuerpo(request, pk):
+    """GET: cuerpo del modal (lo carga el shown.bs.modal, patrón cortes)."""
+    trap = _trap_project_con_acceso(request, pk)
+    return _render_capas(request, trap)
+
+
+@project_member_required()
+def capas_chips(request, pk):
+    """GET: los chips bajo el encabezado del mapa (refresh por evento)."""
+    trap = _trap_project_con_acceso(request, pk)
+    return render(
+        request,
+        "core/projects/_capas_chips.html",
+        {"trap_project": trap, "capas": trap.capas_mapa.all()},
+    )
+
+
+@project_member_required()
+def capa_crear(request, pk):
+    """POST: alta de capa con validación real y color de la paleta."""
+    trap = _trap_project_con_acceso(request, pk)
+    form = CapaMapaForm(data=request.POST, files=request.FILES)
+    if form.is_valid():
+        capa = CapaMapa.objects.create(
+            trap_project=trap,
+            nombre=form.cleaned_data["nombre"],
+            archivo=form.cleaned_data["archivo"],
+            color=CapaMapa.siguiente_color(trap),
+        )
+        return _respuesta_capas(request, trap)
+    return _render_capas(request, trap, form=form)
+
+
+@project_member_required()
+def capa_editar(request, pk, capa_pk):
+    """POST: renombrar y, si trae archivo, reemplazarlo (patrón hero)."""
+    trap = _trap_project_con_acceso(request, pk)
+    capa = get_object_or_404(CapaMapa, pk=capa_pk, trap_project=trap)
+    form = CapaMapaForm(data=request.POST, files=request.FILES, requiere_archivo=False)
+    if form.is_valid():
+        capa.nombre = form.cleaned_data["nombre"]
+        if form.cleaned_data.get("archivo"):
+            # El archivo viejo sale del disco: la capa tiene uno solo.
+            capa.archivo.delete(save=False)
+            capa.archivo = form.cleaned_data["archivo"]
+        capa.save()
+        return _respuesta_capas(request, trap)
+    return _render_capas(request, trap, form=form, editando_pk=capa_pk)
+
+
+@project_member_required()
+def capa_borrar(request, pk, capa_pk):
+    """POST: capa fuera (archivo + fila), con confirmación previa."""
+    trap = _trap_project_con_acceso(request, pk)
+    capa = get_object_or_404(CapaMapa, pk=capa_pk, trap_project=trap)
+    capa.archivo.delete(save=False)
+    capa.delete()
+    return _respuesta_capas(request, trap)
+
+
+@project_member_required()
+def capa_toggle(request, pk, capa_pk):
+    """POST: el ojito — mostrar/ocultar en el mapa (persistente)."""
+    trap = _trap_project_con_acceso(request, pk)
+    capa = get_object_or_404(CapaMapa, pk=capa_pk, trap_project=trap)
+    capa.visible = not capa.visible
+    capa.save(update_fields=["visible"])
+    return _respuesta_capas(request, trap)
