@@ -15,6 +15,10 @@
         /* !important: la utilidad .shadow-sm de Bootstrap pisa sombras sin él */
         box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25) !important;
     }
+    /* Seña visual: el título se subraya al sobrevolar la tarjeta */
+    #proyectosGrid .card:hover .card-title a {
+        text-decoration: underline;
+    }
 </style>
 {% endblock %}
 
@@ -37,7 +41,7 @@
             <div class="row g-4" id="proyectosGrid">
                 {% for trap in trap_projects %}
                     <div class="col-md-6 col-lg-4">
-                        <div class="card h-100 shadow-sm">
+                        <div class="card h-100 shadow-sm position-relative">
                             {% if trap.cover_image %}
                                 <img src="{{ trap.cover_image.url }}" class="card-img-top"
                                      alt="Portada de {{ trap.name }}" style="height: 180px; object-fit: cover;">
@@ -45,7 +49,7 @@
                             <div class="card-body">
                                 <h2 class="h5 card-title mb-1">
                                     <a href="{% url 'core:project-detail' trap.pk %}"
-                                       class="text-decoration-none">{{ trap.name }}</a>
+                                       class="text-decoration-none stretched-link">{{ trap.name }}</a>
                                     {% if trap.created_by != request.user %}
                                     <span class="badge text-bg-info align-middle" style="font-size: .55em;"
                                           title="Este proyecto pertenece a otra persona que te dio acceso">
