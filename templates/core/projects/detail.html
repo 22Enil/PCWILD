@@ -5,6 +5,7 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/vendor/leaflet/leaflet.css' %}">
+<link rel="stylesheet" href="{% static 'css/vendor/leaflet-geoman.css' %}">
 <link rel="stylesheet" href="{% static 'css/vendor/sweetalert2.min.css' %}">
 <style>
     #mapaEstaciones { height: 520px; border-radius: 12px; border: 1px solid var(--border-color); }
@@ -137,11 +138,18 @@
                                 <i class="bi bi-geo-alt"></i> Estaciones en el mapa —
                                 haz clic para elegir coordenadas
                             </h2>
-                            <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0"
-                                    data-bs-toggle="modal" data-bs-target="#modalCapas"
-                                    title="Capas GeoJSON sobre el mapa">
-                                🗺 Capas
-                            </button>
+                            <div class="d-flex gap-1 flex-shrink-0">
+                                <button type="button" id="btnDibujarZona"
+                                        class="btn btn-sm btn-outline-success flex-shrink-0"
+                                        title="Trazar una zona de interés en el mapa (clic para trazar, doble clic para cerrar)">
+                                    🖍 Dibujar zona
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0"
+                                        data-bs-toggle="modal" data-bs-target="#modalCapas"
+                                        title="Capas GeoJSON sobre el mapa">
+                                    🗺 Capas
+                                </button>
+                            </div>
                         </div>
                         <!-- Chips de capas (B1): nombre + color + ojito -->
                         <div id="capasChips" class="d-flex flex-wrap gap-1 mb-2">
@@ -180,6 +188,7 @@
 
 {% block scripts %}
 <script src="{% static 'js/vendor/leaflet.js' %}"></script>
+<script src="{% static 'js/vendor/leaflet-geoman.min.js' %}"></script>
 <script src="{% static 'js/vendor/sweetalert2.min.js' %}"></script>
 <script>
     (function () {
@@ -236,6 +245,77 @@
             if (limites) mapa.flyToBounds(limites, { padding: [30, 30] });
         });
 
+        // A: dibujar zonas de interés (Leaflet-Geoman, vendored).
+        // Una zona dibujada ES una capa CapaMapa que nace del mouse.
+        let modoDibujo = false;
+        const urlDibujar = "{% url 'core:capa-dibujar' trap_project.pk %}";
+        const botonDibujar = document.getElementById("btnDibujarZona");
+
+        function alternarDibujo() {
+            modoDibujo = !modoDibujo;
+            if (modoDibujo) {
+                mapa.pm.enableDraw("Polygon", {
+                    snappable: false,
+                    allowSelfIntersection: false,
+                    finishOn: "dblclick",
+                    tooltipText: "Clic para trazar · doble clic para cerrar",
+                });
+                botonDibujar?.classList.add("active");
+            } else {
+                mapa.pm.disableDraw();
+                botonDibujar?.classList.remove("active");
+            }
+        }
+
+        botonDibujar?.addEventListener("click", alternarDibujo);
+
+        mapa.on("pm:create", function (ev) {
+            const capa = ev.layer;
+            // Desactivar el modo inmediatamente: una zona por vez
+            modoDibujo = false;
+            mapa.pm.disableDraw();
+            botonDibujar?.classList.remove("active");
+            Swal.fire({
+                title: "Nombre de la zona",
+                input: "text",
+                inputPlaceholder: "Ej. Zona núcleo de muestreo",
+                showCancelButton: true,
+                confirmButtonText: "Guardar zona",
+                cancelButtonText: "Descartar",
+                confirmButtonColor: "#2e7d32",
+            }).then((resultado) => {
+                const nombre = (resultado.value || "").trim();
+                if (!resultado.isConfirmed || !nombre) {
+                    mapa.removeLayer(capa);
+                    return;
+                }
+                const geojson = capa.toGeoJSON().geometry;
+                fetch(urlDibujar, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": document.querySelector('meta[name="csrf-token"]').content,
+                    },
+                    body: JSON.stringify({ nombre: nombre, geojson: geojson }),
+                })
+                    .then((r) => r.json())
+                    .then((datos) => {
+                        if (datos.error) {
+                            Swal.fire("No se pudo guardar", datos.error, "error");
+                            mapa.removeLayer(capa);
+                            return;
+                        }
+                        mapa.removeLayer(capa);  // la pinta dibujarCapas, con color de paleta
+                        dibujarCapas();
+                        htmx.ajax("GET", "{% url 'core:capas-chips' trap_project.pk %}", {
+                            target: "#capasChips",
+                            swap: "innerHTML",
+                        });
+                        toast.fire({ icon: "success", title: `Zona «${datos.nombre}» guardada` });
+                    });
+            });
+        });
+
         function dibujarEstaciones() {
             fetch(urlJson)
                 .then((r) => r.json())
@@ -289,6 +369,8 @@
         // Clic en el mapa → rellena el formulario de nueva estación y,
         // si está colapsado, lo despliega (el clic ya expresa la intención)
         mapa.on("click", function (ev) {
+            // A: mientras se dibuja una zona, el clic le pertenece al trazo
+            if (modoDibujo) return;
             const campoLat = document.getElementById("id_latitude");
             const campoLon = document.getElementById("id_longitude");
             if (campoLat && campoLon) {

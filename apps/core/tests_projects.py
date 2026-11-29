@@ -1764,3 +1764,73 @@ class CapasMapaTests(BaseConMiembro):
         self.assertEqual(self.client.get(url).status_code, 302)
         self.client.force_login(atacante)
         self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_dibujar_zona_valida_crea_capa(self):
+        """A: una zona dibujada ES una capa (mismo modelo, color de paleta,
+        archivo GeoJSON nacido del mouse)."""
+        from .models import CapaMapa
+
+        import json as _json
+
+        poligono = {
+            "type": "Polygon",
+            "coordinates": [[
+                [-102.10, 19.38], [-102.05, 19.38], [-102.05, 19.45],
+                [-102.10, 19.45], [-102.10, 19.38],
+            ]],
+        }
+        response = self.client.post(
+            reverse("core:capa-dibujar", kwargs={"pk": self.trap.pk}),
+            data=_json.dumps({"nombre": "Zona núcleo", "geojson": poligono}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        capa = self.trap.capas_mapa.get()
+        self.assertEqual(capa.nombre, "Zona núcleo")
+        from .models import PALETA_CAPAS
+
+        self.assertIn(capa.color, PALETA_CAPAS)
+        # El archivo guardado es GeoJSON FeatureCollection válido
+        with capa.archivo.open("r") as f:
+            guardado = _json.load(f)
+        self.assertEqual(guardado["type"], "FeatureCollection")
+        self.assertEqual(guardado["features"][0]["geometry"], poligono)
+
+    def test_dibujar_rechaza_geometria_no_poligono(self):
+        import json as _json
+
+        response = self.client.post(
+            reverse("core:capa-dibujar", kwargs={"pk": self.trap.pk}),
+            data=_json.dumps({"nombre": "Rota", "geojson": {"type": "Point", "coordinates": [1, 2]}}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(self.trap.capas_mapa.exists())
+
+    def test_dibujar_sin_nombre_rechazado(self):
+        import json as _json
+
+        response = self.client.post(
+            reverse("core:capa-dibujar", kwargs={"pk": self.trap.pk}),
+            data=_json.dumps({"nombre": "", "geojson": {"type": "Polygon", "coordinates": [[]]}}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_dibujar_hostil(self):
+        atacante = User.objects.create_user("atacante_dib", password="Bosque2026!denso")
+        ProjectMembership.objects.create(user=atacante, project=self.tenant, role="member")
+        url = reverse("core:capa-dibujar", kwargs={"pk": self.trap.pk})
+        self.client.logout()
+        self.assertEqual(
+            self.client.post(url, data="{}", content_type="application/json").status_code, 302
+        )
+        self.client.force_login(atacante)
+        self.assertEqual(
+            self.client.post(url, data="{}", content_type="application/json").status_code, 404
+        )
+
+    def test_detalle_muestra_boton_dibujar(self):
+        response = self.client.get(self.url_detalle)
+        self.assertContains(response, "🖍 Dibujar zona")
+        self.assertContains(response, "leaflet-geoman")

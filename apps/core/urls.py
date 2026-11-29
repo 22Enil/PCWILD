@@ -150,6 +150,11 @@ urlpatterns = [
         name="capa-crear",
     ),
     path(
+        "proyectos/<int:pk>/capas/dibujar/",
+        views.capa_dibujar,
+        name="capa-dibujar",
+    ),
+    path(
         "proyectos/<int:pk>/capas/<int:capa_pk>/editar/",
         views.capa_editar,
         name="capa-editar",

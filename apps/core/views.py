@@ -2737,7 +2737,7 @@ def station_records_json(request, pk, station_pk):
 # --- B1 (acta T4 2026-11-28): capas GeoJSON sobre el mapa del proyecto -------
 
 from .forms import CapaMapaForm  # noqa: E402
-from .models import CapaMapa  # noqa: E402
+from .models import CapaMapa, clean_name  # noqa: E402
 
 
 def _render_capas(request, trap, form=None, editando_pk=None):
@@ -2829,3 +2829,51 @@ def capa_toggle(request, pk, capa_pk):
     capa.visible = not capa.visible
     capa.save(update_fields=["visible"])
     return _respuesta_capas(request, trap)
+
+
+@project_member_required()
+def capa_dibujar(request, pk):
+    """A: guardar una zona DIBUJADA en el mapa como capa.
+
+    El polígono llega como GeoJSON en el cuerpo; se guarda como archivo de
+    capa vía ContentFile (misma única puerta que las subidas: CapaMapa +
+    color de paleta). Una zona dibujada es una capa que nació del mouse.
+    """
+    import json as _json
+    from django.core.files.base import ContentFile
+
+    trap = _trap_project_con_acceso(request, pk)
+    try:
+        datos = _json.loads(request.body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({"error": "Cuerpo no válido"}, status=400)
+
+    nombre = (datos.get("nombre") or "").strip()[:150]
+    geometria = datos.get("geojson")
+    if not nombre:
+        return JsonResponse({"error": "La zona necesita un nombre"}, status=400)
+    tipo = geometria.get("type") if isinstance(geometria, dict) else None
+    if tipo not in ("Polygon", "MultiPolygon") or "coordinates" not in geometria:
+        return JsonResponse(
+            {"error": "La geometría dibujada no es un polígono válido"}, status=400
+        )
+
+    contenido = _json.dumps(
+        {
+            "type": "FeatureCollection",
+            "features": [
+                {"type": "Feature", "properties": {"nombre": nombre}, "geometry": geometria}
+            ],
+        }
+    )
+    capa = CapaMapa(
+        trap_project=trap,
+        nombre=nombre,
+        color=CapaMapa.siguiente_color(trap),
+    )
+    capa.archivo.save(
+        f"zona_{clean_name(nombre)}.geojson",
+        ContentFile(contenido.encode("utf-8")),
+        save=True,
+    )
+    return JsonResponse({"detalle": "ok", "id": capa.pk, "nombre": capa.nombre})
